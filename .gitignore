@@ -1,0 +1,38 @@
+# Build and generated output
+Build/
+Builds/
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+dist/
+build/
+coverage/
+
+# Local tooling and editor state
+.vs/
+.vscode/settings.json
+.idea/
+*.user
+*.suo
+*.userprefs
+
+# Logs and temporary files
+*.log
+*.tmp
+work/*
+outputs/*
+!work/.gitkeep
+!outputs/.gitkeep
+
+# Secrets and machine-local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# OS files
+Thumbs.db
+Desktop.ini
+.DS_Store
