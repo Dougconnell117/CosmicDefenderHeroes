@@ -1,12 +1,8 @@
 """Create the reusable level-portal Blueprint shell.
 
 Run from Unreal Editor's Python console or Execute Python Script node.
-This is intentionally safe to run more than once. It creates the reusable
-Blueprint asset and leaves existing level content alone.
-
-The portal's runtime graph is completed in the editor only if the installed
-Unreal Python build exposes the relevant Blueprint graph APIs. The script
-reports the exact result in the Output Log.
+This is safe to run more than once. It creates the reusable Blueprint asset
+and leaves existing level content alone.
 """
 
 import unreal
@@ -28,15 +24,8 @@ def create_portal_blueprint():
         log("Reusable portal Blueprint already exists: " + PORTAL_PATH)
         return unreal.EditorAssetLibrary.load_asset(PORTAL_PATH)
 
-    tools = unreal.AssetToolsHelpers.get_asset_tools()
-    factory = unreal.BlueprintFactory()
-    factory.set_editor_property("parent_class", unreal.Actor)
-
-    blueprint = tools.create_asset(
-        PORTAL_NAME,
-        "/Game/Systems/Portals",
-        unreal.Blueprint,
-        factory,
+    blueprint = unreal.BlueprintEditorLibrary.create_blueprint_asset_with_parent(
+        PORTAL_PATH, unreal.Actor
     )
     if not blueprint:
         warn("Could not create " + PORTAL_PATH)
@@ -49,43 +38,54 @@ def create_portal_blueprint():
 def add_component(blueprint, component_class, name):
     try:
         subsystem = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
-        handles = subsystem.k2_gather_subobject_data_for_instance(blueprint)
+        handles = subsystem.k2_gather_subobject_data_for_blueprint(blueprint)
         if not handles:
             warn("Could not inspect Blueprint components for " + name)
             return False
 
-        root_handle = handles[0]
-        params = unreal.AddNewSubobjectParams(
-            parent_handle=root_handle,
-            new_class=component_class,
-            blueprint_context=blueprint,
+        result, fail_reason = subsystem.add_new_subobject(
+            unreal.AddNewSubobjectParams(
+                parent_handle=handles[0],
+                new_class=component_class,
+                blueprint_context=blueprint,
+            )
         )
-        result = subsystem.add_new_subobject(params)
-        if result:
-            log("Added " + name + " to " + PORTAL_PATH)
-            return True
+        if not fail_reason.is_empty():
+            warn("Could not add " + name + ": " + str(fail_reason))
+            return False
+
+        subsystem.rename_subobject(result, unreal.Text(name))
+        log("Added " + name + " to " + PORTAL_PATH)
+        return True
     except Exception as exc:
         warn("Could not add " + name + ": " + str(exc))
-    return False
+        return False
 
 
 def add_variables(blueprint):
     try:
-        existing = {
-            str(variable)
-            for variable in unreal.BlueprintEditorLibrary.get_blueprint_variable_names(blueprint)
-        }
+        existing = set()
+        names = []
+        unreal.BlueprintEditorLibrary.list_member_variable_names(blueprint, names)
+        existing = {str(variable) for variable in names}
 
         variables = (
-            ("DestinationLevel", unreal.TextProperty()),
-            ("DestinationSpawnTag", unreal.NameProperty()),
+            ("DestinationLevel", "string"),
+            ("DestinationSpawnTag", "name"),
         )
-        for name, property_type in variables:
-            if name not in existing:
-                unreal.BlueprintEditorLibrary.add_member_variable(
-                    blueprint, name, property_type
-                )
+        for name, type_name in variables:
+            if name in existing:
+                continue
+
+            property_type = unreal.BlueprintEditorLibrary.get_basic_type_by_name(
+                type_name
+            )
+            if unreal.BlueprintEditorLibrary.add_member_variable(
+                blueprint, name, property_type
+            ):
                 log("Added portal variable " + name)
+            else:
+                warn("Could not add portal variable " + name)
     except Exception as exc:
         warn("Portal variables could not be added automatically: " + str(exc))
 
@@ -95,6 +95,7 @@ def save_and_compile(blueprint):
         unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
     except Exception as exc:
         warn("Blueprint compile was not available: " + str(exc))
+
     unreal.EditorAssetLibrary.save_loaded_asset(blueprint)
     log("Reusable portal Blueprint saved")
 
@@ -111,8 +112,7 @@ def main():
 
     warn(
         "Portal asset shell is ready. Runtime overlap/OpenLevel graph wiring "
-        "will be reported separately if this Unreal Python build does not "
-        "expose Blueprint graph creation."
+        "is still a separate step."
     )
 
 
