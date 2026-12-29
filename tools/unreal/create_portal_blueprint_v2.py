@@ -64,9 +64,9 @@ def add_component(blueprint, component_class, name):
 
 def add_variables(blueprint):
     try:
-        existing = set()
-        names = []
-        unreal.BlueprintEditorLibrary.list_member_variable_names(blueprint, names)
+        names = unreal.BlueprintEditorLibrary.list_member_variable_names(
+            blueprint, False
+        )
         existing = {str(variable) for variable in names}
 
         variables = (
