@@ -63,20 +63,15 @@ def add_component(blueprint, component_class, name):
 
 
 def add_variables(blueprint):
-    try:
-        names = unreal.BlueprintEditorLibrary.list_member_variable_names(
-            blueprint, False
-        )
-        existing = {str(variable) for variable in names}
-
-        variables = (
-            ("DestinationLevel", "string"),
-            ("DestinationSpawnTag", "name"),
-        )
-        for name, type_name in variables:
-            if name in existing:
-                continue
-
+    # AddMemberVariable returns false when the variable already exists.
+    # Avoid ListMemberVariableNames because its Python signature varies between
+    # Unreal 5.9 builds.
+    variables = (
+        ("DestinationLevel", "string"),
+        ("DestinationSpawnTag", "name"),
+    )
+    for name, type_name in variables:
+        try:
             property_type = unreal.BlueprintEditorLibrary.get_basic_type_by_name(
                 type_name
             )
@@ -85,9 +80,9 @@ def add_variables(blueprint):
             ):
                 log("Added portal variable " + name)
             else:
-                warn("Could not add portal variable " + name)
-    except Exception as exc:
-        warn("Portal variables could not be added automatically: " + str(exc))
+                log("Portal variable already exists or was not changed: " + name)
+        except Exception as exc:
+            warn("Could not add portal variable " + name + ": " + str(exc))
 
 
 def save_and_compile(blueprint):
