@@ -23,3 +23,13 @@ Milestones can be written after the project brief records:
 3. The first playable slice and its success criteria.
 4. The initial content and technical constraints.
 5. The testing and review approach.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live in GitHub Issues for `Dougconnell117/CosmicDefenderHeroes`. See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+This is a single-context repository. Use `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`.
