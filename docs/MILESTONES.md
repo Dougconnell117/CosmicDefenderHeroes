@@ -1,0 +1,259 @@
+# Milestones
+
+> **Status: approved milestone plan**
+>
+> These milestones build one playable vertical slice. Each milestone must pass its acceptance criteria before dependent work begins.
+
+## Milestone 1 — Unreal Foundation
+
+**Goal:** Create a launchable Unreal Engine 5.9 project with the initial level structure.
+
+**Scope:**
+
+- Create the Third Person Blueprint project.
+- Establish Blueprint-first conventions and domain-oriented Content folders.
+- Configure Enhanced Input.
+- Create grayboxed Main Base and Training Room levels.
+- Add temporary portal travel between the two levels.
+- Establish the initial build and play-test workflow.
+
+**Acceptance criteria:**
+
+- The project launches successfully.
+- The player can enter the Main Base.
+- A temporary portal moves the player to the Training Room.
+- A temporary return portal moves the player back to the Main Base.
+- Graybox geometry provides clear navigation through both levels.
+- No final art is required.
+
+**Depends on:** None.
+
+## Milestone 2 — Roach Movement and Camera
+
+**Goal:** Make Roach controllable in the grayboxed levels.
+
+**Scope:**
+
+- Add the approved Roach design as the gameplay target, using a temporary 3D placeholder where the final model is unavailable.
+- Implement left-click click-to-move through Unreal navigation.
+- Left-clicking an enemy creates an attack intent and moves Roach into valid range.
+- Implement the elevated third-person camera.
+- Lock the camera to a fixed direction.
+- Support zoom in and out only; no camera orbit.
+- Add collision and navigation constraints.
+- Build the first HUD shell:
+  - Health on the left
+  - Energy/radial resource on the right
+  - Eight ability slots across the center
+- Establish default slot layout:
+  - Left click, A, S, D, F, G, H, Right click
+
+**Acceptance criteria:**
+
+- Roach moves to a clicked ground location.
+- Roach stops appropriately at navigation and collision limits.
+- The camera follows Roach from the fixed approved direction.
+- Zoom works in and out.
+- The HUD remains readable during movement.
+- The project can be manually tested in both levels.
+
+**Depends on:** Milestone 1.
+
+## Milestone 3 — Roach Combat Core
+
+**Goal:** Deliver responsive level-1 Roach combat.
+
+**Scope:**
+
+- Implement basic melee attack on left-click.
+- Holding the attack input repeats basic attacks.
+- Implement Attack Speed as a data-driven repeat-interval variable.
+- Implement Energy generation from basic melee attacks.
+- Implement Energy-spending power punch on A.
+- Implement dash on right-click in the mouse direction.
+- Allow dash to pass through enemies; enemies do not body-block Roach.
+- Implement health, damage, attack range, cooldowns, and hit validation.
+- Use shared range calculations for melee and future ranged abilities.
+- Add hit animations, damage feedback, health reduction, Energy feedback, and cooldown feedback.
+- Preserve configurable ability slots and keybindings.
+
+**Acceptance criteria:**
+
+- Roach can defeat a temporary test target using melee and the power punch.
+- Basic attacks generate Energy.
+- The power punch spends Energy and cannot fire without sufficient Energy.
+- Holding basic attack repeats according to Attack Speed.
+- Dash travels in the mouse direction and can pass through enemies.
+- Combat feedback is readable and consistent.
+- No final ability effects are required.
+
+**Depends on:** Milestone 2.
+
+## Milestone 4 — Training Room Encounter
+
+**Goal:** Build the first real enemy encounter in the Training Room.
+
+**Scope:**
+
+- Build the plywood military-style Training Room.
+- Add three fixed encounter areas.
+- Implement the Skeleton Knight enemy behavior:
+  - Short aggro range
+  - Navigation-based pursuit
+  - Melee attack in range
+  - Hit reaction
+  - Defeat state
+  - Leash and return to original area
+- Create data-driven enemy tiers:
+  - White Trash
+  - Green Mob
+  - Blue Henchmen
+  - Purple Enforcer
+  - Yellow Villain
+  - Orange Mini-boss
+  - Red Super Villain
+- Implement the first three variants:
+  - White normal Skeleton Knight
+  - Blue strong Skeleton Knight with blue aura
+  - Yellow elite Skeleton Knight with glow and 10% increased size
+- Add top-center target display:
+  - Enemy name above the bar
+  - Name color based on enemy tier
+  - Red health bar
+  - Affixes beneath the bar
+- Create the affix extension point without adding active affixes yet.
+- Add initial XP drops and tier-aware reward hooks.
+
+**Acceptance criteria:**
+
+- Three Skeleton Knights occupy separate areas of the Training Room.
+- Each can detect and chase Roach only within its short aggro range.
+- Each attacks in melee range.
+- Each returns to its area when Roach leaves the leash range.
+- The variants are visually distinguishable.
+- The target health display shows the required name, color, health, and affix area.
+- All three can be defeated.
+
+**Depends on:** Milestone 3.
+
+## Milestone 5 — Progression, Loot, and Equipment
+
+**Goal:** Add level 2, rewards, gear, and Roach’s equipment interface.
+
+**Scope:**
+
+- Implement XP orbs:
+  - XP always drops
+  - Orbs attract toward Roach within pickup range
+  - XP disappears after one minute
+  - XP shrinks and loses value every ten seconds
+- Give enough XP from the normal and blue Skeleton Knights to reach level 2.
+- On level 2:
+  - Unlock Roach’s shield
+  - Place it in slot S, the third slot
+  - Flash a particle effect on Roach
+  - Display temporary non-clickable text: “New power available — Press P to review.”
+- Implement the shield:
+  - Six-second duration
+  - Twelve-second cooldown
+  - Damage absorption
+  - Twice as effective against poison damage
+- Implement Blings and manual pickup.
+- Implement gear drops:
+  - Any enemy can drop gear at a lower chance
+  - The elite guarantees one gear item
+  - First-slice gear is Roach-appropriate
+  - Future off-hero gear can use a much smaller chance, approximately 10%
+- Implement six gear slots:
+  - Weapon
+  - Head
+  - Chest
+  - Belt
+  - Boots
+  - Trinket
+- Gear never changes the character’s visual appearance.
+- Implement item-level scaling:
+  - Usually matches character level
+  - Can drop up to five levels above current character level
+  - Extremely rare max-level gear is supported later
+  - Primary stats use item-level ranges
+  - Random secondary stats use item-level ranges
+- Implement C to open the character equipment page.
+- Allow manual gear pickup, inspection, and equipping.
+
+**Acceptance criteria:**
+
+- Roach reaches level 2 through the first two enemy rewards.
+- The shield unlocks with the required flash, notification, slot placement, duration, and cooldown.
+- XP, Blings, and gear follow their pickup and despawn rules.
+- The elite guarantees gear.
+- Gear remains visible on the ground for six minutes.
+- The character page displays Roach’s stats and six gear slots.
+- A picked-up gear item can be equipped and changes applicable stats.
+- Gear does not alter Roach’s appearance.
+
+**Depends on:** Milestone 4.
+
+## Milestone 6 — Base Loop and Vertical Slice
+
+**Goal:** Complete and verify the full first playable loop.
+
+**Scope:**
+
+- Implement the Main Base as a minimal safe hub.
+- Add a physical basic vendor.
+- Add a physical 30-slot bank.
+- Add the Powers page opened by P.
+- Allow unlocked powers to be assigned and rearranged across the eight slots.
+- Add configurable keybindings through the options menu.
+- Implement portal travel:
+  - Base to Training Room
+  - Training Room back to Base
+- Implement downed behavior:
+  - Roach kneels at zero health
+  - Respawn timer appears
+  - Future ally revival is supported by the state model
+  - Respawn returns Roach to the Training Room spawn point
+  - The encounter does not reset on respawn
+  - Leaving the Training Room resets the encounter after a warning
+- Add final first-slice reward and completion flow.
+- Perform an end-to-end manual playthrough.
+- Fix blocking issues and apply only first-slice polish.
+
+**Acceptance criteria:**
+
+- A player can complete Base → Training Room → combat → loot/equipment → portal → Base.
+- The vendor and 30-slot bank are physically usable.
+- The Powers page opens with P and supports ability assignment.
+- The equipment page opens with C and supports gear management.
+- Downed and respawn behavior works without resetting the encounter.
+- Leaving the Training Room displays the reset warning.
+- The complete loop passes a manual playtest without blocking gameplay errors.
+
+**Depends on:** Milestone 5.
+
+## Global scope boundaries
+
+These remain outside the first vertical slice:
+
+- Permanent save/load and account progression
+- Full level 30 signature and level 60 ultimate systems
+- Complete two-tree power progression
+- Passive talents
+- The full 20-ability Roach kit
+- Co-op networking and live ally revival
+- Complex loot comparison and filtering
+- Full vendor economy
+- Large open-world mission structure
+- Console support
+- Final performance optimization
+
+## Milestone workflow
+
+Each milestone should be tracked as a GitHub Issue with:
+
+- Clear scope
+- Dependencies
+- Acceptance criteria
+- A manual verification checklist
+- Any newly discovered decisions recorded in the decision log

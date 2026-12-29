@@ -1,0 +1,126 @@
+# Roach
+
+> **Status: LOCKED DESIGN**
+>
+> This document records the approved Roach design supplied by the project owner. Changes require an explicit design decision; do not reinterpret the visual identity or replace the character with a placeholder.
+
+## Identity
+
+- **Name:** Roach
+- **Role:** Melee brawler
+- **Universe:** Cosmic Defender Heroes
+- **Ownership:** Original project character
+- **First playable hero:** Yes, for the initial prototype
+
+## Canonical visual design
+
+The supplied reference image is the canonical visual reference for Roach.
+
+Locked visual traits:
+
+- Brown insect-inspired full-body suit
+- Large green visor covering the eyes
+- Two long segmented antennae
+- Brown insect-shell backpack or carapace silhouette
+- Layered shoulder armor
+- Brown utility belt
+- Dark gloves
+- Dark lower-leg cuffs and heavy boots
+- Bold dark `R` emblem on the chest
+- Strong, broad-shouldered heroic silhouette
+- Stylized comic-book rendering with clean outlines and warm brown/orange colors
+
+Do not change the character into a literal realistic cockroach, a generic armored soldier, or a different color scheme without approval.
+
+## Core powers
+
+Roach has:
+
+- Enhanced strength
+- Enhanced speed
+- Poison immunity
+- Radiation immunity
+- Melee-focused combat
+- Dash-based mobility
+- Defensive abilities for dangerous situations
+
+## Level-1 tutorial kit
+
+Roach starts every new character at level 1.
+
+At level 1:
+
+- **Left click:** basic melee attack; generates Energy
+- **Right click:** dash
+- **A:** stronger power punch; spends Energy
+
+At level 2:
+
+- **S:** damage-absorbing shield becomes available
+- The shield defaults to the third ability slot
+- A top-center notification reads: **New power available — Press P to review.**
+
+The long-term kit will contain roughly 20 abilities, with eight assignable ability slots:
+
+`Left Click | A | S | D | F | G | H | Right Click`
+
+Unlocked powers populate the player's available Powers page. The player may rearrange them while the Powers page is open. Keybindings are also configurable from the options menu.
+
+## Long-term progression
+
+- Two power trees:
+  - **Brawler / Mobility**
+  - **Defensive Adaptation**
+- Passive talents will be added later.
+- Signature ability unlocks at level 30.
+- Ultimate ability unlocks at level 60.
+- Full progression is outside the first playable slice.
+
+## Equipment
+
+Roach has exactly six equipment slots:
+
+1. Weapon
+2. Head
+3. Chest
+4. Belt
+5. Boots
+6. Trinket
+
+Pressing **C** opens the character equipment page, displaying Roach's stats and equipment slots.
+
+## First Training Room encounter
+
+The Training Room contains three Skeleton Knights from *Justice's Lore*:
+
+1. Normal Skeleton Knight
+2. Strong Skeleton Knight with a blue glowing aura
+3. Elite Skeleton Knight with a glowing aura and 10% increased size
+
+They occupy different areas of the map and use the same basic melee behavior in the first prototype.
+
+- Defeating the normal and strong Skeleton Knights provides enough XP to reach level 2.
+- The elite guarantees one gear item.
+- Any enemy may drop gear at a lower probability.
+- XP always drops.
+- Easier enemies drop smaller orb rewards.
+
+## Downed and respawn behavior
+
+When Roach reaches zero health:
+
+- He kneels in a downed state.
+- A respawn timer appears.
+- Allies may revive him during the timer.
+- If the timer is accepted or expires, Roach respawns at the Training Room spawn point.
+- The encounter does not reset on respawn.
+- The encounter only resets if the player leaves the Training Room.
+- Before leaving in a state that will reset the encounter, the game must display a warning.
+
+## Loot persistence
+
+- Gear remains on the ground for six minutes if not picked up.
+- XP disappears after one minute.
+- XP orbs shrink and lose value every ten seconds.
+- Gear and Blings must be manually picked up.
+- A future menu option may enable automatic Blings pickup.
