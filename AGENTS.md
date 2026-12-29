@@ -30,6 +30,10 @@ Milestones can be written after the project brief records:
 
 Issues and specs live in GitHub Issues for `Dougconnell117/CosmicDefenderHeroes`. See `docs/agents/issue-tracker.md`.
 
+### Triage labels
+
+Use the canonical category and state vocabulary. See `docs/agents/triage-labels.md`.
+
 ### Domain docs
 
 This is a single-context repository. Use `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`.
