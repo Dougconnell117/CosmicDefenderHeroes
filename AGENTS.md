@@ -33,3 +33,11 @@ Issues and specs live in GitHub Issues for `Dougconnell117/CosmicDefenderHeroes`
 ### Domain docs
 
 This is a single-context repository. Use `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`.
+
+### Planning and design
+
+Before defining milestones, features, systems, or architecture, use the Matt Pocock grilling workflow to interview the user and expose unresolved decisions.
+
+- Use the general grilling workflow for alignment and stress-testing.
+- Use the documentation-aware grilling workflow when the session should also establish glossary terms or architecture decision records.
+- Do not implement or commit the resulting plan until the user confirms the shared understanding.
