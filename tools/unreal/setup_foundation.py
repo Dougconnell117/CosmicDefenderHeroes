@@ -100,8 +100,7 @@ def spawn_portal_marker(level_path, label, tag, location):
             text_actor.set_actor_label(label + "_Label")
             text_component = text_actor.get_editor_property("text_render")
             text_component.set_editor_property("text", label)
-            text_component.set_editor_property("text_render_color", unreal.Color(0, 220, 255, 255))
-            text_component.set_editor_property("horizontal_alignment", unreal.HorizTextAligment.EHTA_Center)
+        text_component.set_editor_property("text_render_color", unreal.Color(0, 220, 255, 255))
         except Exception as exc:
             warn("Portal label could not be created: " + str(exc))
 
@@ -138,3 +137,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
