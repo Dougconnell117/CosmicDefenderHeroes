@@ -26,6 +26,17 @@
 - Graybox geometry provides clear navigation through both levels.
 - No final art is required.
 
+### Portal play test
+
+Build the `CosmicDefenderHeroesEditor` target for Win64 Development and launch the project in Unreal 5.9. Use Play in Editor from MainBase.
+
+1. Walk through the portal. The player should stay in MainBase.
+2. Left-click the portal. TrainingRoom should load at the `FromMainBase` Player Start.
+3. Left-click the return portal. Check the encounter reset warning and choose **Stay**. Verify that movement still works in TrainingRoom.
+4. Click the portal again and choose **Return to Main Base**. Check that the player arrives at `FromTrainingRoom` with the portal visible and clear of the spawn point.
+
+Both levels use `BP_LevelPortal`. Set `DestinationLevel` to the full map package path under `/Game/Levels` and `DestinationSpawnTag` to the destination's Player Start Tag. Unreal uses the default spawn selection if the tag is empty or missing. The native `LevelPortal` parent handles clicks, the confirmation popup, and travel. The Blueprint owns the visual and the visibility trace box.
+
 **Depends on:** None.
 
 ## Milestone 2 — Roach Movement and Camera
