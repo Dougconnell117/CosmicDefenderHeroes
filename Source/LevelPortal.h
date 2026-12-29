@@ -12,9 +12,23 @@ class APortalPlayerController : public APlayerController
 
 public:
     virtual bool InputKey(const FInputKeyEventArgs& Params) override;
+    virtual void PlayerTick(float DeltaTime) override;
+    AActor* GetAttackTarget() const { return AttackTarget.Get(); }
+
+protected:
+    virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 private:
-    bool bPortalClick = false;
+    void MoveToCursor();
+    void UpdateAttackApproach();
+    TWeakObjectPtr<AActor> AttackTarget;
+    TWeakObjectPtr<class USpringArmComponent> CameraArm;
+    TSharedPtr<class SWidget> HeroHUD;
+    FVector LastDestination = FVector::ZeroVector;
+    float DesiredZoom = 1400.f;
+    float NextMoveUpdate = 0.f;
+    bool bMovingByClick = false;
 };
 
 UCLASS(Abstract, Blueprintable)

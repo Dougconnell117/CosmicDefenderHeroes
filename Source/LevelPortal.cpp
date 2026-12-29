@@ -2,7 +2,6 @@
 #include "Engine/GameViewportClient.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
-#include "InputKeyEventArgs.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
 #include "UObject/UnrealType.h"
@@ -14,32 +13,6 @@
 IMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, CosmicDefenderHeroes, "CosmicDefenderHeroes");
 
 #define LOCTEXT_NAMESPACE "LevelPortal"
-
-bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
-{
-    if (Params.Key == EKeys::LeftMouseButton)
-    {
-        if (Params.Event == IE_Pressed || Params.Event == IE_DoubleClick)
-        {
-            FHitResult Hit;
-            bPortalClick = false;
-            if (GetCharacter() && GetHitResultUnderCursor(ECC_Visibility, true, Hit))
-            {
-                if (ALevelPortal* Portal = Cast<ALevelPortal>(Hit.GetActor()))
-                {
-                    bPortalClick = true;
-                    Portal->Activate(this);
-                }
-            }
-        }
-        if (bPortalClick)
-        {
-            bPortalClick = Params.Event != IE_Released;
-            return true;
-        }
-    }
-    return Super::InputKey(Params);
-}
 
 void ALevelPortal::Activate(APlayerController* Player)
 {

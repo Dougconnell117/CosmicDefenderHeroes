@@ -68,6 +68,14 @@ Both levels use `BP_LevelPortal`. Set `DestinationLevel` to the full map package
 - The HUD remains readable during movement.
 - The project can be manually tested in both levels.
 
+### Movement and camera play test
+
+Use the existing Top Down character until the Roach mesh is available. The intended rig is `SK_Mannequin` with `ABP_Unarmed`. In each map, click the ground, hold and drag to steer, then release to finish the path. Check that clicking a portal still opens its travel flow.
+
+The camera follows immediately at −50° pitch and 45° yaw. Scroll from the default 1,400 cm to the 840 cm and 1,960 cm limits. Check the health bar, Energy ring, and eight key labels while moving. The resource displays are static for this milestone.
+
+For targeting, use an actor tagged `Enemy` that blocks Visibility. Clicking it should retain the target and stop the player within 150 cm. Damage and repeated attacks belong to Milestone 3.
+
 **Depends on:** Milestone 1.
 
 ## Milestone 3 — Roach Combat Core
