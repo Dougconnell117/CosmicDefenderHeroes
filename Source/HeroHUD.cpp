@@ -65,9 +65,37 @@ public:
                 Slot.Key == EKeys::RightMouseButton ? TEXT("RMB") : Slot.Key.GetDisplayName().ToString();
             Label(X + 5, 55, *Key);
             if (Slot.Ability == EHeroAbility::Empty) continue;
-            const TCHAR* Name = Slot.Ability == EHeroAbility::Basic ? TEXT("Hit") :
-                Slot.Ability == EHeroAbility::PowerPunch ? TEXT("Punch") : TEXT("Dash");
-            Label(X + 5, 26, Name);
+            const auto Stroke = [&](TArray<FVector2f> Points, FLinearColor Color)
+            {
+                FSlateDrawElement::MakeLines(Out, Layer + 1, Rect(X + 10, 21, 36, 24),
+                    MoveTemp(Points), ESlateDrawEffect::None, Color, true, 2.f * Scale);
+            };
+            const FLinearColor Gold(1.f, 0.5f, 0.08f);
+            if (Slot.Ability == EHeroAbility::Dash)
+            {
+                const FLinearColor Blue(0.1f, 0.8f, 1.f);
+                Stroke({{12,2},{23,12},{12,22}}, Blue);
+                Stroke({{22,2},{33,12},{22,22}}, Blue);
+                Stroke({{2,8},{12,8}}, Blue);
+                Stroke({{5,16},{12,16}}, Blue);
+            }
+            else
+            {
+                const bool bPower = Slot.Ability == EHeroAbility::PowerPunch;
+                const FLinearColor Ink = bPower ? Gold : FLinearColor::White;
+                Stroke({{9,22},{9,17},{5,12},{5,6},{8,3},{21,3},{24,6},{24,13},
+                    {20,18},{20,22},{9,22}}, Ink);
+                Stroke({{9,17},{20,17}}, Ink);
+                Stroke({{5,10},{14,10},{16,13},{11,13}}, Ink);
+                Stroke({{11,3},{11,10}}, Ink);
+                Stroke({{17,3},{17,9}}, Ink);
+                if (bPower)
+                {
+                    Stroke({{27,7},{32,2}}, Gold);
+                    Stroke({{28,11},{35,11}}, Gold);
+                    Stroke({{27,15},{32,20}}, Gold);
+                }
+            }
             if (Slot.Ability == EHeroAbility::Dash)
             {
                 const int32 MaxCharges = Combat.GetMaxDashCharges();
@@ -115,7 +143,7 @@ public:
             {
                 Box(X, Y, 100, 10, Panel);
                 Box(X + 2, Y + 2, 96 * It->GetHealth() / ATrainingTarget::MaxHealth, 6, FLinearColor::Red);
-                Label(X + 30, Y - 20, *FString::FromInt(FMath::RoundToInt(It->GetHealth())));
+                Label(X + 4, Y - 20, *FString::Printf(TEXT("Dummy  %d"), FMath::RoundToInt(It->GetHealth())));
             }
             if (Combat.GetDamageTimeLeft() > 0.f)
             {

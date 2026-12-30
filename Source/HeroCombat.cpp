@@ -7,7 +7,6 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
-#include "Materials/MaterialInterface.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -23,9 +22,7 @@ ATrainingTarget::ATrainingTarget()
     Visual = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Target"));
     Visual->SetupAttachment(RootComponent);
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder"));
-    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Color(TEXT("/Game/TopDown/MI_Colorway"));
     Visual->SetStaticMesh(Cylinder.Object);
-    Visual->SetMaterial(0, Color.Object);
     Visual->SetRelativeScale3D(FVector(0.95, 0.95, 1.85));
     Visual->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
     Visual->SetCollisionResponseToAllChannels(ECR_Ignore);
@@ -96,7 +93,7 @@ void UHeroCombat::Initialize(APortalPlayerController* Owner)
     Controller->GetCharacter()->OnTakeAnyDamage.AddDynamic(this, &UHeroCombat::OnHeroDamaged);
     if (UGameplayStatics::GetCurrentLevelName(this) == TEXT("TrainingRoom"))
     {
-        GetWorld()->SpawnActor<ATrainingTarget>(FVector(240, 0, 303), FRotator::ZeroRotator);
+        GetWorld()->SpawnActor<ATrainingTarget>(FVector(450, 0, 303), FRotator::ZeroRotator);
     }
 }
 
