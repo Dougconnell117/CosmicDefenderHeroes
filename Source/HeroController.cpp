@@ -4,6 +4,7 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "InputKeyEventArgs.h"
 #include "NavigationSystem.h"
@@ -22,6 +23,10 @@ void APortalPlayerController::BeginPlay()
     {
         return;
     }
+    // Start each navigation segment at run speed, including after a dash.
+    UCharacterMovementComponent* Movement = GetCharacter()->GetCharacterMovement();
+    Movement->GetNavMovementProperties()->bUseAccelerationForPaths = false;
+    Movement->bRequestedMoveUseAcceleration = false;
     Combat->Initialize(this);
     CameraArm = GetCharacter()->FindComponentByClass<USpringArmComponent>();
     if (CameraArm.IsValid())
