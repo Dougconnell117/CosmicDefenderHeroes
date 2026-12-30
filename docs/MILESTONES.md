@@ -85,7 +85,7 @@ For targeting, use an actor tagged `Enemy` that blocks Visibility. Clicking it s
 **Scope:**
 
 - Implement basic melee attack on left-click.
-- Holding the attack input repeats basic attacks.
+- Holding an attack input repeats the ability at its normal interval while its cost is affordable. Charged abilities require a fresh press for each use.
 - Implement Attack Speed as a data-driven repeat-interval variable.
 - Implement Energy generation from basic melee attacks.
 - Implement Energy-spending power punch on A.

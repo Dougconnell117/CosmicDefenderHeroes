@@ -25,8 +25,10 @@ void APortalPlayerController::BeginPlay()
     }
     // Start each navigation segment at run speed, including after a dash.
     UCharacterMovementComponent* Movement = GetCharacter()->GetCharacterMovement();
-    Movement->GetNavMovementProperties()->bUseAccelerationForPaths = false;
-    Movement->bRequestedMoveUseAcceleration = false;
+    Movement->GetNavMovementProperties()->bUseAccelerationForPaths = true;
+    Movement->GetNavMovementProperties()->bUseFixedBrakingDistanceForPaths = true;
+    Movement->GetNavMovementProperties()->FixedPathBrakingDistance = 1.f;
+    Movement->MaxAcceleration = Movement->MaxWalkSpeed * 100.f;
     Combat->Initialize(this);
     CameraArm = GetCharacter()->FindComponentByClass<USpringArmComponent>();
     if (CameraArm.IsValid())
@@ -67,7 +69,7 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
         if (Params.Event == IE_Released)
         {
             if (bClick) bMovingByClick = false;
-            if (Ability == EHeroAbility::Basic) Combat->ReleaseBasic();
+            Combat->ReleaseAbility(Ability);
         }
         else if (GetCharacter() && Combat->GetHealth() > 0.f && !Combat->IsDashing() &&
             (Params.Event == IE_Pressed || Params.Event == IE_DoubleClick))

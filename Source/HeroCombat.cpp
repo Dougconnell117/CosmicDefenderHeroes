@@ -121,9 +121,16 @@ void UHeroCombat::OnHeroDamaged(AActor*, float Damage, const UDamageType*, ACont
 
 void UHeroCombat::CancelAttack()
 {
-    bHeld = false;
+    bBasicHeld = false;
+    bPunchHeld = false;
     Queued = Swing = EHeroAbility::Empty;
     Target.Reset();
+}
+
+void UHeroCombat::ReleaseAbility(EHeroAbility Ability)
+{
+    if (Ability == EHeroAbility::Basic) bBasicHeld = false;
+    if (Ability == EHeroAbility::PowerPunch) bPunchHeld = false;
 }
 
 void UHeroCombat::SelectTarget(AActor* Enemy, EHeroAbility Ability)
@@ -139,7 +146,7 @@ void UHeroCombat::SelectTarget(AActor* Enemy, EHeroAbility Ability)
     }
     if (Ability == EHeroAbility::Basic)
     {
-        bHeld = true;
+        bBasicHeld = true;
         Queued = Ability;
     }
     else
@@ -150,11 +157,12 @@ void UHeroCombat::SelectTarget(AActor* Enemy, EHeroAbility Ability)
 
 void UHeroCombat::RequestPowerPunch()
 {
+    bPunchHeld = Target.IsValid() && !IsDashing() && Health > 0.f;
     if (Energy < PunchCost)
     {
         FlashUntil = GetWorld()->TimeSeconds + 0.45f;
     }
-    else if (Target.IsValid() && !IsDashing() && Health > 0.f)
+    else if (bPunchHeld)
     {
         Queued = EHeroAbility::PowerPunch;
     }
@@ -260,7 +268,11 @@ void UHeroCombat::Update(float DeltaTime)
     {
         return;
     }
-    if (Queued == EHeroAbility::Empty && bHeld)
+    if (Queued == EHeroAbility::Empty && bPunchHeld && Energy >= PunchCost)
+    {
+        Queued = EHeroAbility::PowerPunch;
+    }
+    if (Queued == EHeroAbility::Empty && bBasicHeld)
     {
         Queued = EHeroAbility::Basic;
     }

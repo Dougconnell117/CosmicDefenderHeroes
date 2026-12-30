@@ -61,7 +61,7 @@ public:
     void Initialize(APortalPlayerController* Owner);
     EHeroAbility AbilityForKey(FKey Key) const;
     void SelectTarget(AActor* Target, EHeroAbility Ability);
-    void ReleaseBasic() { bHeld = false; }
+    void ReleaseAbility(EHeroAbility Ability);
     void CancelAttack();
     void RequestPowerPunch();
     void Dash(const FVector& Direction);
@@ -138,5 +138,6 @@ private:
     float DamageUntil = 0.f;
     float LastDamage = 0.f;
     int32 ComboIndex = 0;
-    bool bHeld = false;
+    bool bBasicHeld = false;
+    bool bPunchHeld = false;
 };
