@@ -83,6 +83,9 @@ public:
     void RequestPowerPunch();
     void Dash(const FVector& Direction);
     void ActivateShield();
+    void UseMedkit();
+    float GetMedkitCooldown() const;
+    FKey GetMedkitKey() const { return MedkitKey; }
     float GetShieldPoints() const;
     void Update(float DeltaTime);
     AActor* GetTarget() const { return Target.Get(); }
@@ -149,6 +152,12 @@ private:
     float ShieldDuration = 5.f;
     UPROPERTY(Config, EditAnywhere, Category="Combat", meta=(ClampMin="0.01"))
     float ShieldCooldown = 12.f;
+    UPROPERTY(Config, EditAnywhere, Category="Combat", meta=(ClampMin="0.01", ClampMax="1"))
+    float MedkitHealFraction = 0.3f;
+    UPROPERTY(Config, EditAnywhere, Category="Combat", meta=(ClampMin="0.01"))
+    float MedkitCooldown = 10.f;
+    UPROPERTY(Config, EditAnywhere, Category="Combat")
+    FKey MedkitKey = EKeys::M;
 
     UPROPERTY()
     TObjectPtr<APortalPlayerController> Controller;
@@ -192,6 +201,7 @@ private:
     float ShieldPoints = 0.f;
     float ShieldExpires = 0.f;
     float ShieldReady = 0.f;
+    float MedkitReady = 0.f;
     float FlashUntil = 0.f;
     FVector WaveOrigin = FVector::ZeroVector;
     FVector WaveDirection = FVector::ForwardVector;

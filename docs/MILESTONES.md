@@ -110,7 +110,7 @@ For targeting, use an actor tagged `Enemy` that blocks Visibility. Clicking it s
 
 Start in Training Room. The stationary practice target is the cylinder beside the return portal. It starts at 10,000 health and resets three seconds after defeat. Enemy health bars appear at the top center at 50% opacity during combat and 100% when hovering over the enemy.
 
-1. Press A with zero Energy. The Energy ring flashes and the target takes no damage.
+1. Roach starts at 500 Energy. Hold A on the dummy until Energy falls below 30. A further press flashes the Energy ring without damage.
 2. Click the target once. Roach approaches to within 150 cm and lands one hit for 10–20 damage and 22 Energy. Energy caps at 500.
 3. Hold left-click for two more hits. The default Attack Speed interval is 0.6 seconds. Release to stop repeating.
 4. Press A with at least 30 Energy. Each Power Punch spends 30 Energy and sends a short brown shockwave 180 cm forward in a 60° cone. Each enemy in the cone takes 15–30 damage once unless a wall blocks the hit.

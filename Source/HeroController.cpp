@@ -58,6 +58,11 @@ void APortalPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 
 bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
+    if (Params.Key == Combat->GetMedkitKey())
+    {
+        if (Params.Event == IE_Pressed || Params.Event == IE_DoubleClick) Combat->UseMedkit();
+        return true;
+    }
     const EHeroAbility Ability = Combat->AbilityForKey(Params.Key);
     if (Ability == EHeroAbility::Shield)
     {

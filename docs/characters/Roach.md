@@ -50,9 +50,10 @@ Roach starts every new character at level 1.
 
 At level 1:
 
-- **Left click:** basic melee attack; generates Energy
+- **Left click:** basic melee attack; generates Energy. Roach starts with 500 of 500 Energy.
 - **Right click:** dash
 - **A:** stronger power punch; spends Energy
+- **M:** medkit restores 30% of maximum health with a 10-second cooldown. It requires missing health and a fresh press.
 
 The action bar dims an ability to 60% when its own cooldown prevents use or its resource cost exceeds the available amount. Only individual cooldowns show a countdown. Shared attack timing leaves basic resource generators bright. Power Punch dims below 30 Energy. Dash shows a timer only when all charges are spent.
 

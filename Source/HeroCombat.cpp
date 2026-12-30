@@ -118,6 +118,7 @@ UTexture2D* UHeroCombat::GetSlotIcon(const FHeroSlot& Slot) const
 void UHeroCombat::Initialize(APortalPlayerController* Owner)
 {
     Controller = Owner;
+    Energy = MaxEnergy;
     if (ShieldMaterial)
     {
         ShieldMaterial->CacheShaders();
@@ -152,6 +153,18 @@ EHeroAbility UHeroCombat::AbilityForKey(FKey Key) const
         }
     }
     return EHeroAbility::Empty;
+}
+
+float UHeroCombat::GetMedkitCooldown() const
+{
+    return FMath::Max(0.f, MedkitReady - GetWorld()->TimeSeconds);
+}
+
+void UHeroCombat::UseMedkit()
+{
+    if (Health <= 0.f || Health >= MaxHealth || GetMedkitCooldown() > 0.f) return;
+    Health = FMath::Min(MaxHealth, Health + MaxHealth * MedkitHealFraction);
+    MedkitReady = GetWorld()->TimeSeconds + MedkitCooldown;
 }
 
 void UHeroCombat::ActivateShield()

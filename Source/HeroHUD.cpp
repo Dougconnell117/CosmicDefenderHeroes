@@ -68,11 +68,32 @@ public:
                 ESlateDrawEffect::None, FLinearColor::White);
         };
         const FLinearColor Panel(0.015f, 0.025f, 0.04f, 0.92f);
+        const auto DrawCountdown = [&](float Center, float Seconds, float FontSize)
+        {
+            if (Seconds <= 0.f) return;
+            const FString Countdown = FString::Printf(TEXT("%.1f"), FMath::CeilToFloat(Seconds * 10.f) / 10.f);
+            const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Bold", FMath::Max(9, FMath::RoundToInt(FontSize * Scale)));
+            const FVector2D Extent = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Countdown, Font);
+            FSlateDrawElement::MakeText(Out, Layer + 2,
+                Rect(Center - Extent.X / (2 * Scale), 40 - Extent.Y / (2 * Scale), Extent.X / Scale, Extent.Y / Scale),
+                Countdown, Font, ESlateDrawEffect::None, FLinearColor::White);
+        };
+        const float MedkitSeconds = Combat.GetMedkitCooldown();
+        Box(124, 24, 32, 54, Panel);
+        const FLinearColor KitColor(0.85f, 0.06f, 0.08f, MedkitSeconds > 0.f ? 0.6f : 1.f);
+        Box(127, 28, 26, 24, KitColor);
+        if (MedkitSeconds <= 0.f)
+        {
+            Box(137, 31, 6, 18, FLinearColor::White);
+            Box(131, 37, 18, 6, FLinearColor::White);
+        }
+        DrawCountdown(140, MedkitSeconds, 10);
+        Label(136, 59, *Combat.GetMedkitKey().GetDisplayName().ToString());
         const TArray<FHeroSlot>& Slots = Combat.GetSlots();
         for (int32 Index = 0; Index < 8; ++Index)
         {
-            const float X = 140 + Index * 60;
-            Box(X, 18, 56, 60, Panel);
+            const float X = 160 + Index * 58;
+            Box(X, 18, 54, 60, Panel);
             if (!Slots.IsValidIndex(Index)) continue;
             const FHeroSlot& Slot = Slots[Index];
             const FString Key = Slot.Key == EKeys::LeftMouseButton ? TEXT("LMB") :
@@ -82,17 +103,9 @@ public:
             if (!Icon) continue;
             const float Seconds = Combat.GetCooldownSeconds(Slot.Ability);
             const bool bDim = Seconds > 0.f || !Combat.HasResources(Slot.Ability);
-            FSlateDrawElement::MakeBox(Out, Layer + 1, Rect(X + 7, 19, 42, 42), Icon,
+            FSlateDrawElement::MakeBox(Out, Layer + 1, Rect(X + 6, 19, 42, 42), Icon,
                 ESlateDrawEffect::None, FLinearColor(1.f, 1.f, 1.f, bDim ? 0.6f : 1.f));
-            if (Seconds > 0.f)
-            {
-                const FString Countdown = FString::Printf(TEXT("%.1f"), FMath::CeilToFloat(Seconds * 10.f) / 10.f);
-                const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Bold", FMath::Max(9, FMath::RoundToInt(15 * Scale)));
-                const FVector2D Extent = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Countdown, Font);
-                FSlateDrawElement::MakeText(Out, Layer + 2,
-                    Rect(X + 28 - Extent.X / (2 * Scale), 40 - Extent.Y / (2 * Scale), Extent.X / Scale, Extent.Y / Scale),
-                    Countdown, Font, ESlateDrawEffect::None, FLinearColor::White);
-            }
+            DrawCountdown(X + 27, Seconds, 15);
             if (Slot.Ability == EHeroAbility::Dash)
             {
                 const int32 MaxCharges = Combat.GetMaxDashCharges();
