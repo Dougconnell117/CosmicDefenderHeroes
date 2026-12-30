@@ -53,6 +53,10 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
     const EHeroAbility Ability = Combat->AbilityForKey(Params.Key);
     const bool bClick = Params.Key == EKeys::LeftMouseButton;
+    if (bClick && (Params.Event == IE_Pressed || Params.Event == IE_DoubleClick || Params.Event == IE_Released))
+    {
+        bLeftHeld = Params.Event != IE_Released;
+    }
     if (bClick || Ability != EHeroAbility::Empty)
     {
         if (Params.Event == IE_Released)
@@ -63,9 +67,22 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
         else if (GetCharacter() && Combat->GetHealth() > 0.f && !Combat->IsDashing() &&
             (Params.Event == IE_Pressed || Params.Event == IE_DoubleClick))
         {
-            bMovingByClick = false;
             FHitResult Hit;
             const bool bHit = GetHitResultUnderCursor(ECC_Visibility, true, Hit);
+            if (Ability == EHeroAbility::Dash)
+            {
+                if (bHit)
+                {
+                    Combat->Dash(Hit.ImpactPoint - GetPawn()->GetActorLocation());
+                    if (Combat->IsDashing())
+                    {
+                        bMovingByClick = false;
+                        bResumeAfterDash = true;
+                    }
+                }
+                return true;
+            }
+            bMovingByClick = false;
             if (bClick && bHit)
             {
                 if (ALevelPortal* Portal = Cast<ALevelPortal>(Hit.GetActor()))
@@ -76,11 +93,7 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
                     return true;
                 }
             }
-            if (Ability == EHeroAbility::Dash && bHit)
-            {
-                Combat->Dash(Hit.ImpactPoint - GetPawn()->GetActorLocation());
-            }
-            else if (bHit && Hit.GetActor() && Hit.GetActor()->ActorHasTag(TEXT("Enemy")) &&
+            if (bHit && Hit.GetActor() && Hit.GetActor()->ActorHasTag(TEXT("Enemy")) &&
                 Ability != EHeroAbility::Empty)
             {
                 Combat->SelectTarget(Hit.GetActor(), Ability);
@@ -120,6 +133,23 @@ void APortalPlayerController::PlayerTick(float DeltaTime)
     if (!GetCharacter() || !IsLocalController() || Combat->GetHealth() <= 0.f)
     {
         return;
+    }
+    if (bResumeAfterDash && !Combat->IsDashing())
+    {
+        bResumeAfterDash = false;
+        FHitResult Hit;
+        if (bLeftHeld && GetHitResultUnderCursor(ECC_Visibility, true, Hit) && !Cast<ALevelPortal>(Hit.GetActor()))
+        {
+            if (Hit.GetActor() && Hit.GetActor()->ActorHasTag(TEXT("Enemy")))
+            {
+                Combat->SelectTarget(Hit.GetActor(), Combat->AbilityForKey(EKeys::LeftMouseButton));
+            }
+            else
+            {
+                bMovingByClick = true;
+                MoveToCursor();
+            }
+        }
     }
     Combat->Update(DeltaTime);
     if (bMovingByClick && GetWorld()->TimeSeconds >= NextMoveUpdate)

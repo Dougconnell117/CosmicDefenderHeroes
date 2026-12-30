@@ -30,6 +30,8 @@ private:
     float DesiredZoom = 1400.f;
     float NextMoveUpdate = 0.f;
     bool bMovingByClick = false;
+    bool bLeftHeld = false;
+    bool bResumeAfterDash = false;
 };
 
 UCLASS(Abstract, Blueprintable)

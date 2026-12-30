@@ -118,6 +118,8 @@ Start in Training Room. The stationary practice target is the cylinder with a re
 
 Gear and talents can later increase dash recharge speed. The base value is three seconds per charge. Recharge bonuses should affect the refill rate independently of the dash animation.
 
+Hold left-click through a dash and aim at the ground to resume walking or at an enemy to resume attacking. Release before the dash ends to stop. Portals require a fresh click.
+
 The `HeroCombat` section in `Config/DefaultGame.ini` defines the eight slots, keys, damage, range, Energy and timing. The HUD reads those bindings directly. The first three attacks cycle through Manny's unarmed clips. Navigation and the swept dash control movement during combat.
 
 **Depends on:** Milestone 2.
