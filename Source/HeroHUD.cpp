@@ -1,6 +1,8 @@
 #include "HeroCombat.h"
 #include "LevelPortal.h"
 #include "EngineUtils.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Fonts/FontMeasure.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/SLeafWidget.h"
@@ -51,9 +53,8 @@ public:
                 ESlateDrawEffect::None, FLinearColor::White);
         };
         const FLinearColor Panel(0.015f, 0.025f, 0.04f, 0.92f);
-        Box(0, 26, 126, 52, Panel);
-        Label(10, 32, TEXT("Health"));
-        Box(10, 55, 106 * Combat.GetHealth() / UHeroCombat::MaxHealth, 12, FLinearColor(0.85f, 0.06f, 0.08f));
+        Box(0, 18, 128, 60, Panel);
+        Label(66, 39, TEXT("Health"));
         const TArray<FHeroSlot>& Slots = Combat.GetSlots();
         for (int32 Index = 0; Index < 8; ++Index)
         {
@@ -114,24 +115,33 @@ public:
             }
         }
         Box(632, 18, 128, 60, Panel);
-        Label(644, 30, TEXT("Energy"));
-        Label(644, 49, *FString::FromInt(FMath::RoundToInt(Combat.GetEnergy())));
-        const float Fill = Combat.GetEnergy() / UHeroCombat::MaxEnergy;
+        Label(644, 39, TEXT("Energy"));
         TArray<FVector2f> Ring;
         for (int32 Index = 0; Index <= 64; ++Index)
         {
             const float Angle = Index * 2 * PI / 64 - PI / 2;
             Ring.Add(FVector2f(23 + 20 * FMath::Cos(Angle), 23 + 20 * FMath::Sin(Angle)) * Scale);
         }
-        const FLinearColor RingColor = Combat.IsEnergyFlashing() ? FLinearColor::Red : FLinearColor(0.12f, 0.16f, 0.2f);
-        FSlateDrawElement::MakeLines(Out, Layer + 1, Rect(704,25,46,46), Ring,
-            ESlateDrawEffect::None, RingColor, true, 5 * Scale);
-        if (Fill > 0 && !Combat.IsEnergyFlashing())
+        const auto DrawRing = [&](float X, float Value, float Maximum, FLinearColor Color, bool bFlash)
         {
-            Ring.SetNum(1 + FMath::RoundToInt(64 * Fill));
-            FSlateDrawElement::MakeLines(Out, Layer + 2, Rect(704,25,46,46), MoveTemp(Ring),
-                ESlateDrawEffect::None, FLinearColor(0.05f, 0.65f, 1.f), true, 5 * Scale);
-        }
+            const FString Text = FString::FromInt(FMath::RoundToInt(Value));
+            const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Bold", FMath::Max(8, FMath::RoundToInt(11 * Scale)));
+            const FVector2D Extent = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text, Font);
+            FSlateDrawElement::MakeText(Out, Layer + 2,
+                Rect(X + 23 - Extent.X / (2 * Scale), 48 - Extent.Y / (2 * Scale), Extent.X / Scale, Extent.Y / Scale),
+                Text, Font, ESlateDrawEffect::None, FLinearColor::White);
+            const float Fill = bFlash ? 1.f : Value / Maximum;
+            FSlateDrawElement::MakeLines(Out, Layer + 1, Rect(X,25,46,46), Ring,
+                ESlateDrawEffect::None, FLinearColor(0.12f, 0.16f, 0.2f), true, 5 * Scale);
+            const int32 Segments = FMath::RoundToInt(64 * FMath::Clamp(Fill, 0.f, 1.f));
+            if (Segments == 0) return;
+            TArray<FVector2f> Arc(Ring.GetData(), Segments + 1);
+            FSlateDrawElement::MakeLines(Out, Layer + 2, Rect(X,25,46,46), MoveTemp(Arc),
+                ESlateDrawEffect::None, Color, true, 5 * Scale);
+        };
+        DrawRing(10, Combat.GetHealth(), UHeroCombat::MaxHealth, FLinearColor(0.85f, 0.06f, 0.08f), false);
+        DrawRing(704, Combat.GetEnergy(), UHeroCombat::MaxEnergy,
+            Combat.IsEnergyFlashing() ? FLinearColor::Red : FLinearColor(0.05f, 0.65f, 1.f), Combat.IsEnergyFlashing());
         const float Progress = Combat.GetWaveProgress();
         if (Progress < 1.f)
         {
@@ -162,23 +172,43 @@ public:
                 }
             }
         }
+        FHitResult CursorHit;
+        Controller->GetHitResultUnderCursor(ECC_Visibility, true, CursorHit);
+        const ATrainingTarget* Hovered = Cast<ATrainingTarget>(CursorHit.GetActor());
+        int32 Row = 0;
+        const auto EnemyBar = [&](const ATrainingTarget& Enemy, float Opacity)
+        {
+            const float X = 220.f;
+            const float Y = (20.f - Origin.Y) / Scale + Row++ * 42.f;
+            const float Fill = Enemy.GetHealth() / ATrainingTarget::MaxHealth;
+            Box(X, Y, 320, 38, FLinearColor(0.015f, 0.025f, 0.04f, Opacity));
+            Box(X + 6, Y + 23, 308, 9, FLinearColor(0.12f, 0.12f, 0.12f, Opacity));
+            Box(X + 6, Y + 23, 308 * Fill, 9, FLinearColor(0.85f, 0.06f, 0.08f, Opacity));
+            const FString Text = FString::Printf(TEXT("Dummy    %d / %d"), FMath::RoundToInt(Enemy.GetHealth()),
+                FMath::RoundToInt(ATrainingTarget::MaxHealth));
+            FSlateDrawElement::MakeText(Out, Layer + 2, Rect(X + 8, Y + 3, 304, 20), Text,
+                FCoreStyle::GetDefaultFontStyle("Bold", FMath::Max(8, FMath::RoundToInt(11 * Scale))),
+                ESlateDrawEffect::None, FLinearColor(1.f, 1.f, 1.f, Opacity));
+        };
+        if (Hovered && !Hovered->IsHidden() && Hovered->GetHealth() > 0.f)
+        {
+            EnemyBar(*Hovered, 1.f);
+        }
         for (TActorIterator<ATrainingTarget> It(Controller->GetWorld()); It; ++It)
         {
+            const float DamageTime = It->GetDamageTimeLeft();
+            if (*It != Hovered && It->GetHealth() > 0.f &&
+                (DamageTime > 0.f || (Combat.IsAttacking() && Combat.GetTarget() == *It)))
+            {
+                EnemyBar(**It, 0.5f);
+            }
+            if (DamageTime <= 0.f) continue;
             FVector2D Screen;
             if (!Controller->ProjectWorldLocationToScreen(It->GetActorLocation() + FVector(0,0,120), Screen)) continue;
             const FVector2D Anchor = Geometry.AbsoluteToLocal(Geometry.LocalToAbsolute(FVector2D::ZeroVector) + Screen);
             const float X = (Anchor.X - Origin.X) / Scale - 50;
             const float Y = (Anchor.Y - Origin.Y) / Scale;
-            if (It->GetHealth() > 0)
-            {
-                Box(X, Y, 100, 10, Panel);
-                Box(X + 2, Y + 2, 96 * It->GetHealth() / ATrainingTarget::MaxHealth, 6, FLinearColor::Red);
-                Label(X + 4, Y - 20, *FString::Printf(TEXT("Dummy  %d"), FMath::RoundToInt(It->GetHealth())));
-            }
-            if (It->GetDamageTimeLeft() > 0.f)
-            {
-                Label(X + 38, Y - 60 + 25 * It->GetDamageTimeLeft(), *FString::Printf(TEXT("-%d"), FMath::RoundToInt(It->GetLastDamage())));
-            }
+            Label(X + 38, Y - 60 + 25 * DamageTime, *FString::Printf(TEXT("-%d"), FMath::RoundToInt(It->GetLastDamage())));
         }
         return Layer + 2;
     }

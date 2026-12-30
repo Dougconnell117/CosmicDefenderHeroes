@@ -108,7 +108,7 @@ For targeting, use an actor tagged `Enemy` that blocks Visibility. Clicking it s
 
 ### Combat play test
 
-Start in Training Room. The stationary practice target is the cylinder with a red health bar. It starts at 10,000 health and resets three seconds after defeat.
+Start in Training Room. The stationary practice target is the cylinder beside the return portal. It starts at 10,000 health and resets three seconds after defeat. Enemy health bars appear at the top center at 50% opacity during combat and 100% when hovering over the enemy.
 
 1. Press A with zero Energy. The Energy ring flashes and the target takes no damage.
 2. Click the target once. Roach approaches to within 150 cm and lands one hit for 10–20 damage and 22 Energy. Energy caps at 500.

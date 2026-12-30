@@ -73,6 +73,10 @@ public:
     void Dash(const FVector& Direction);
     void Update(float DeltaTime);
     AActor* GetTarget() const { return Target.Get(); }
+    bool IsAttacking() const
+    {
+        return Swing != EHeroAbility::Empty || Queued != EHeroAbility::Empty || bBasicHeld || bPunchHeld;
+    }
     float GetCooldownFraction(EHeroAbility Ability) const;
     float GetEnergy() const { return Energy; }
     float GetHealth() const { return Health; }
