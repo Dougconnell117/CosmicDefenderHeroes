@@ -68,6 +68,17 @@ public:
             const TCHAR* Name = Slot.Ability == EHeroAbility::Basic ? TEXT("Hit") :
                 Slot.Ability == EHeroAbility::PowerPunch ? TEXT("Punch") : TEXT("Dash");
             Label(X + 5, 26, Name);
+            if (Slot.Ability == EHeroAbility::Dash)
+            {
+                const int32 MaxCharges = Combat.GetMaxDashCharges();
+                const float Width = 46.f / MaxCharges;
+                for (int32 Charge = 0; Charge < MaxCharges; ++Charge)
+                {
+                    const FLinearColor Color = Charge < Combat.GetDashCharges()
+                        ? FLinearColor(0.1f, 0.8f, 1.f) : FLinearColor(0.19f, 0.23f, 0.3f);
+                    Box(X + 5 + Charge * Width, 45, Width - 2, 5, Color);
+                }
+            }
             const float Cooldown = Combat.GetCooldownFraction(Slot.Ability);
             if (Cooldown > 0.f)
             {

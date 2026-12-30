@@ -7,6 +7,7 @@
 #include "HeroCombat.generated.h"
 
 class APortalPlayerController;
+class UAnimMontage;
 class UAnimSequence;
 class UStaticMeshComponent;
 
@@ -72,7 +73,9 @@ public:
     float GetLastDamage() const { return LastDamage; }
     float GetDamageTimeLeft() const;
     bool IsEnergyFlashing() const;
-    bool IsDashing() const { return DashRemaining > 0.f; }
+    bool IsDashing() const;
+    int32 GetDashCharges() const { return DashCharges; }
+    int32 GetMaxDashCharges() const { return MaxDashCharges; }
     const TArray<FHeroSlot>& GetSlots() const { return Slots; }
     static constexpr float MaxEnergy = 100.f;
     static constexpr float MaxHealth = 100.f;
@@ -81,7 +84,7 @@ private:
     bool InRange() const;
     void StartAttack();
     void ResolveHit();
-    void PlayAnimation(UAnimSequence* Clip, float Duration);
+    UAnimMontage* PlayAnimation(UAnimSequence* Clip, float Duration);
     void UpdateDash(float DeltaTime);
     UFUNCTION()
     void OnHeroDamaged(AActor* Actor, float Damage, const UDamageType* Type, AController* Instigator, AActor* Causer);
@@ -104,8 +107,10 @@ private:
     float DashDistance = 500.f;
     UPROPERTY(Config, EditAnywhere, Category="Combat")
     float DashDuration = 0.2f;
-    UPROPERTY(Config, EditAnywhere, Category="Combat")
-    float DashCooldown = 1.f;
+    UPROPERTY(Config, EditAnywhere, Category="Combat", meta=(ClampMin="1"))
+    int32 MaxDashCharges = 3;
+    UPROPERTY(Config, EditAnywhere, Category="Combat", meta=(ClampMin="0.01"))
+    float DashRechargeSeconds = 1.f;
 
     UPROPERTY()
     TObjectPtr<APortalPlayerController> Controller;
@@ -115,6 +120,8 @@ private:
     TObjectPtr<UAnimSequence> PunchClip;
     UPROPERTY()
     TObjectPtr<UAnimSequence> DashClip;
+    UPROPERTY()
+    TObjectPtr<UAnimMontage> DashMontage;
     TWeakObjectPtr<AActor> Target;
     EHeroAbility Queued = EHeroAbility::Empty;
     EHeroAbility Swing = EHeroAbility::Empty;
@@ -124,7 +131,8 @@ private:
     float Health = MaxHealth;
     float NextAttack = 0.f;
     float HitAt = 0.f;
-    float NextDash = 0.f;
+    int32 DashCharges = 0;
+    float NextDashRecharge = 0.f;
     float DashRemaining = 0.f;
     float FlashUntil = 0.f;
     float DamageUntil = 0.f;

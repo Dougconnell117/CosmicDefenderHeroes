@@ -90,6 +90,9 @@ UHeroCombat::UHeroCombat()
 void UHeroCombat::Initialize(APortalPlayerController* Owner)
 {
     Controller = Owner;
+    MaxDashCharges = FMath::Max(1, MaxDashCharges);
+    DashRechargeSeconds = FMath::Max(0.01f, DashRechargeSeconds);
+    DashCharges = MaxDashCharges;
     Controller->GetCharacter()->OnTakeAnyDamage.AddDynamic(this, &UHeroCombat::OnHeroDamaged);
     if (UGameplayStatics::GetCurrentLevelName(this) == TEXT("TrainingRoom"))
     {
@@ -166,14 +169,15 @@ bool UHeroCombat::InRange() const
         <= FMath::Square(AttackRange);
 }
 
-void UHeroCombat::PlayAnimation(UAnimSequence* Clip, float Duration)
+UAnimMontage* UHeroCombat::PlayAnimation(UAnimSequence* Clip, float Duration)
 {
     if (UAnimInstance* Anim = Controller->GetCharacter()->GetMesh()->GetAnimInstance(); Anim && Clip)
     {
         // Navigation and the swept dash own displacement. Extract montage motion without moving the pawn.
         Anim->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
-        Anim->PlaySlotAnimationAsDynamicMontage(Clip, TEXT("DefaultSlot"), 0.05f, 0.08f, Clip->GetPlayLength() / Duration);
+        return Anim->PlaySlotAnimationAsDynamicMontage(Clip, TEXT("DefaultSlot"), 0.05f, 0.08f, Clip->GetPlayLength() / Duration);
     }
+    return nullptr;
 }
 
 void UHeroCombat::StartAttack()
@@ -234,17 +238,23 @@ void UHeroCombat::ResolveHit()
 
 void UHeroCombat::Update(float DeltaTime)
 {
+    const float Now = GetWorld()->TimeSeconds;
+    while (DashCharges < MaxDashCharges && Now >= NextDashRecharge)
+    {
+        ++DashCharges;
+        NextDashRecharge += DashRechargeSeconds;
+    }
     if (IsDashing())
     {
-        UpdateDash(DeltaTime);
+        if (DashRemaining > 0.f) UpdateDash(DeltaTime);
         return;
     }
+    DashMontage = nullptr;
     if (!Target.IsValid() || Target->IsHidden())
     {
         CancelAttack();
         return;
     }
-    const float Now = GetWorld()->TimeSeconds;
     if (Swing != EHeroAbility::Empty && Now >= HitAt)
     {
         ResolveHit();
@@ -273,10 +283,17 @@ void UHeroCombat::Update(float DeltaTime)
     }
 }
 
+bool UHeroCombat::IsDashing() const
+{
+    if (DashRemaining > 0.f) return true;
+    if (!DashMontage || !Controller || !Controller->GetCharacter()) return false;
+    const UAnimInstance* Anim = Controller->GetCharacter()->GetMesh()->GetAnimInstance();
+    return Anim && Anim->Montage_IsPlaying(DashMontage);
+}
+
 void UHeroCombat::Dash(const FVector& Direction)
 {
-    const float Now = GetWorld()->TimeSeconds;
-    if (Now < NextDash || Direction.IsNearlyZero() || Health <= 0.f)
+    if (DashCharges <= 0 || IsDashing() || Direction.IsNearlyZero(0.01) || Health <= 0.f)
     {
         return;
     }
@@ -284,9 +301,13 @@ void UHeroCombat::Dash(const FVector& Direction)
     CancelAttack();
     DashDirection = Direction.GetSafeNormal2D();
     DashRemaining = DashDuration;
-    NextDash = Now + DashCooldown;
+    if (DashCharges == MaxDashCharges)
+    {
+        NextDashRecharge = GetWorld()->TimeSeconds + DashRechargeSeconds;
+    }
+    --DashCharges;
     Controller->GetPawn()->SetActorRotation(DashDirection.Rotation());
-    PlayAnimation(DashClip, DashDuration);
+    DashMontage = PlayAnimation(DashClip, DashDuration);
 }
 
 void UHeroCombat::UpdateDash(float DeltaTime)
@@ -320,7 +341,7 @@ float UHeroCombat::GetCooldownFraction(EHeroAbility Ability) const
     const float Now = GetWorld()->TimeSeconds;
     if (Ability == EHeroAbility::Dash)
     {
-        return FMath::Clamp((NextDash - Now) / DashCooldown, 0.f, 1.f);
+        return DashCharges == 0 ? FMath::Clamp((NextDashRecharge - Now) / DashRechargeSeconds, 0.f, 1.f) : 0.f;
     }
     return Ability == LastAttack ? FMath::Clamp((NextAttack - Now) / AttackInterval, 0.f, 1.f) : 0.f;
 }
