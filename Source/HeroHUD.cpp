@@ -79,7 +79,7 @@ public:
             const FSlateBrush* Icon = Icons.Find(Combat.GetSlotIcon(Slot));
             if (!Icon) continue;
             const float Seconds = Combat.GetCooldownSeconds(Slot.Ability);
-            const bool bDim = Seconds > 0.f || !Combat.HasResources(Slot.Ability) || Slot.Ability == EHeroAbility::Empty;
+            const bool bDim = Seconds > 0.f || !Combat.HasResources(Slot.Ability);
             FSlateDrawElement::MakeBox(Out, Layer + 1, Rect(X + 7, 19, 42, 42), Icon,
                 ESlateDrawEffect::None, FLinearColor(1.f, 1.f, 1.f, bDim ? 0.6f : 1.f));
             if (Seconds > 0.f)

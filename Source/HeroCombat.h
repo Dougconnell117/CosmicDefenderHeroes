@@ -153,7 +153,6 @@ private:
     TWeakObjectPtr<AActor> Target;
     EHeroAbility Queued = EHeroAbility::Empty;
     EHeroAbility Swing = EHeroAbility::Empty;
-    EHeroAbility LastAttack = EHeroAbility::Empty;
     FVector DashDirection = FVector::ZeroVector;
     FVector AimPoint = FVector::ZeroVector;
     float Energy = 0.f;

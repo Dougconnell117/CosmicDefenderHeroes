@@ -54,6 +54,8 @@ At level 1:
 - **Right click:** dash
 - **A:** stronger power punch; spends Energy
 
+The action bar dims an ability to 60% when its own cooldown prevents use or its resource cost exceeds the available amount. Only individual cooldowns show a countdown. Shared attack timing leaves basic resource generators bright. Power Punch dims below 30 Energy. Dash shows a timer only when all charges are spent.
+
 At level 2:
 
 - **S:** damage-absorbing shield becomes available

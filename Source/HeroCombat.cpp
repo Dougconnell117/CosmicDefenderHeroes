@@ -234,7 +234,6 @@ void UHeroCombat::StartAttack()
     const float Now = GetWorld()->TimeSeconds;
     Swing = Queued;
     Queued = EHeroAbility::Empty;
-    LastAttack = Swing;
     NextAttack = Now + AttackInterval;
     HitAt = Now + AttackInterval * (Swing == EHeroAbility::Basic ? 0.35f : 0.55f);
     const FVector Direction = (bStationary ? AimPoint : Target->GetActorLocation()) - Controller->GetPawn()->GetActorLocation();
@@ -420,7 +419,8 @@ float UHeroCombat::GetCooldownSeconds(EHeroAbility Ability) const
     {
         return DashCharges == 0 ? FMath::Max(0.f, NextDashRecharge - Now) : 0.f;
     }
-    return Ability == LastAttack ? FMath::Max(0.f, NextAttack - Now) : 0.f;
+    // NextAttack gates all melee swings and is not an individual ability cooldown.
+    return 0.f;
 }
 
 float UHeroCombat::GetWaveProgress() const
