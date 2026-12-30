@@ -120,6 +120,8 @@ Gear and talents can later increase dash recharge speed. The base value is three
 
 Hold left-click through a dash and aim at the ground to resume walking or at an enemy to resume attacking. Release before the dash ends to stop. Portals require a fresh click.
 
+Hold Left Shift while using a melee attack to swing toward the cursor without moving. Only an enemy in range can take damage or generate Energy. Release Shift while holding left-click to resume normal movement or pursuit.
+
 The `HeroCombat` section in `Config/DefaultGame.ini` defines the eight slots, keys, damage, range, Energy and timing. The HUD reads those bindings directly. The first three attacks cycle through Manny's unarmed clips. Navigation and the swept dash control movement during combat.
 
 **Depends on:** Milestone 2.

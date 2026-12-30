@@ -123,6 +123,7 @@ void UHeroCombat::CancelAttack()
 {
     bBasicHeld = false;
     bPunchHeld = false;
+    bStationary = false;
     Queued = Swing = EHeroAbility::Empty;
     Target.Reset();
 }
@@ -131,6 +132,23 @@ void UHeroCombat::ReleaseAbility(EHeroAbility Ability)
 {
     if (Ability == EHeroAbility::Basic) bBasicHeld = false;
     if (Ability == EHeroAbility::PowerPunch) bPunchHeld = false;
+}
+
+void UHeroCombat::AimStationary(const FHitResult& Hit, EHeroAbility Ability)
+{
+    bStationary = true;
+    AimPoint = Hit.ImpactPoint;
+    AActor* Enemy = Hit.GetActor();
+    Target = IsValid(Enemy) && Enemy->ActorHasTag(TEXT("Enemy")) && !Enemy->IsHidden() ? Enemy : nullptr;
+    if (Ability == EHeroAbility::Basic)
+    {
+        bBasicHeld = true;
+        Queued = Ability;
+    }
+    else if (Ability == EHeroAbility::PowerPunch)
+    {
+        RequestPowerPunch();
+    }
 }
 
 void UHeroCombat::SelectTarget(AActor* Enemy, EHeroAbility Ability)
@@ -157,7 +175,7 @@ void UHeroCombat::SelectTarget(AActor* Enemy, EHeroAbility Ability)
 
 void UHeroCombat::RequestPowerPunch()
 {
-    bPunchHeld = Target.IsValid() && !IsDashing() && Health > 0.f;
+    bPunchHeld = (bStationary || Target.IsValid()) && !IsDashing() && Health > 0.f;
     if (Energy < PunchCost)
     {
         FlashUntil = GetWorld()->TimeSeconds + 0.45f;
@@ -193,8 +211,11 @@ void UHeroCombat::StartAttack()
     LastAttack = Swing;
     NextAttack = Now + AttackInterval;
     HitAt = Now + AttackInterval * (Swing == EHeroAbility::Basic ? 0.35f : 0.55f);
-    const FVector Direction = Target->GetActorLocation() - Controller->GetPawn()->GetActorLocation();
-    Controller->GetPawn()->SetActorRotation(FRotator(0, Direction.Rotation().Yaw, 0));
+    const FVector Direction = (bStationary ? AimPoint : Target->GetActorLocation()) - Controller->GetPawn()->GetActorLocation();
+    if (!Direction.IsNearlyZero(0.01f))
+    {
+        Controller->GetPawn()->SetActorRotation(FRotator(0, Direction.Rotation().Yaw, 0));
+    }
     if (Swing == EHeroAbility::PowerPunch)
     {
         Energy -= PunchCost;
@@ -237,7 +258,7 @@ void UHeroCombat::ResolveHit()
             Energy = FMath::Min(MaxEnergy, Energy + EnergyPerHit);
         }
     }
-    if (!Target.IsValid() || Target->IsHidden())
+    if (!bStationary && (!Target.IsValid() || Target->IsHidden()))
     {
         CancelAttack();
     }
@@ -257,7 +278,7 @@ void UHeroCombat::Update(float DeltaTime)
         return;
     }
     DashMontage = nullptr;
-    if (!Target.IsValid() || Target->IsHidden())
+    if (!bStationary && (!Target.IsValid() || Target->IsHidden()))
     {
         CancelAttack();
         return;
@@ -266,7 +287,7 @@ void UHeroCombat::Update(float DeltaTime)
     {
         ResolveHit();
     }
-    if (!Target.IsValid() || Now < NextAttack)
+    if ((!bStationary && !Target.IsValid()) || Now < NextAttack)
     {
         return;
     }
@@ -282,7 +303,7 @@ void UHeroCombat::Update(float DeltaTime)
     {
         return;
     }
-    if (InRange())
+    if (bStationary || InRange())
     {
         Controller->StopMovement();
         StartAttack();

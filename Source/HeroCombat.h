@@ -61,6 +61,8 @@ public:
     void Initialize(APortalPlayerController* Owner);
     EHeroAbility AbilityForKey(FKey Key) const;
     void SelectTarget(AActor* Target, EHeroAbility Ability);
+    void AimStationary(const FHitResult& Hit, EHeroAbility Ability);
+    bool IsStationary() const { return bStationary; }
     void ReleaseAbility(EHeroAbility Ability);
     void CancelAttack();
     void RequestPowerPunch();
@@ -131,6 +133,7 @@ private:
     EHeroAbility Swing = EHeroAbility::Empty;
     EHeroAbility LastAttack = EHeroAbility::Empty;
     FVector DashDirection = FVector::ZeroVector;
+    FVector AimPoint = FVector::ZeroVector;
     float Energy = 0.f;
     float Health = MaxHealth;
     float NextAttack = 0.f;
@@ -144,4 +147,5 @@ private:
     int32 ComboIndex = 0;
     bool bBasicHeld = false;
     bool bPunchHeld = false;
+    bool bStationary = false;
 };

@@ -31,7 +31,9 @@ private:
     float NextMoveUpdate = 0.f;
     bool bMovingByClick = false;
     bool bLeftHeld = false;
-    bool bResumeAfterDash = false;
+    bool bPowerHeld = false;
+    bool bShiftHeld = false;
+    bool bResumeClick = false;
 };
 
 UCLASS(Abstract, Blueprintable)

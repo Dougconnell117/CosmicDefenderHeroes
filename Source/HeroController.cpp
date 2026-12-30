@@ -60,9 +60,32 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
     const EHeroAbility Ability = Combat->AbilityForKey(Params.Key);
     const bool bClick = Params.Key == EKeys::LeftMouseButton;
+    if (Params.Key == EKeys::LeftShift)
+    {
+        if (Params.Event == IE_Pressed || Params.Event == IE_Released)
+        {
+            bShiftHeld = Params.Event == IE_Pressed;
+            if (bShiftHeld)
+            {
+                StopMovement();
+                bMovingByClick = false;
+                if (!bLeftHeld && !bPowerHeld) Combat->CancelAttack();
+            }
+            else if (Combat->IsStationary())
+            {
+                Combat->CancelAttack();
+            }
+            bResumeClick = bLeftHeld || bPowerHeld;
+        }
+        return true;
+    }
     if (bClick && (Params.Event == IE_Pressed || Params.Event == IE_DoubleClick || Params.Event == IE_Released))
     {
         bLeftHeld = Params.Event != IE_Released;
+    }
+    if (Ability == EHeroAbility::PowerPunch && (Params.Event == IE_Pressed || Params.Event == IE_DoubleClick || Params.Event == IE_Released))
+    {
+        bPowerHeld = Params.Event != IE_Released;
     }
     if (bClick || Ability != EHeroAbility::Empty)
     {
@@ -84,12 +107,18 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
                     if (Combat->IsDashing())
                     {
                         bMovingByClick = false;
-                        bResumeAfterDash = true;
+                        bResumeClick = true;
                     }
                 }
                 return true;
             }
             bMovingByClick = false;
+            if (bShiftHeld && Ability != EHeroAbility::Empty)
+            {
+                StopMovement();
+                if (bHit) Combat->AimStationary(Hit, Ability);
+                return true;
+            }
             if (bClick && bHit)
             {
                 if (ALevelPortal* Portal = Cast<ALevelPortal>(Hit.GetActor()))
@@ -141,21 +170,34 @@ void APortalPlayerController::PlayerTick(float DeltaTime)
     {
         return;
     }
-    if (bResumeAfterDash && !Combat->IsDashing())
+    if (bResumeClick && !Combat->IsDashing())
     {
-        bResumeAfterDash = false;
+        bResumeClick = false;
         FHitResult Hit;
-        if (bLeftHeld && GetHitResultUnderCursor(ECC_Visibility, true, Hit) && !Cast<ALevelPortal>(Hit.GetActor()))
+        const EHeroAbility Held = bPowerHeld ? EHeroAbility::PowerPunch : Combat->AbilityForKey(EKeys::LeftMouseButton);
+        if ((bLeftHeld || bPowerHeld) && GetHitResultUnderCursor(ECC_Visibility, true, Hit) && bShiftHeld)
+        {
+            Combat->AimStationary(Hit, Held);
+        }
+        else if (Hit.bBlockingHit && !Cast<ALevelPortal>(Hit.GetActor()))
         {
             if (Hit.GetActor() && Hit.GetActor()->ActorHasTag(TEXT("Enemy")))
             {
-                Combat->SelectTarget(Hit.GetActor(), Combat->AbilityForKey(EKeys::LeftMouseButton));
+                Combat->SelectTarget(Hit.GetActor(), Held);
             }
-            else
+            else if (bLeftHeld)
             {
                 bMovingByClick = true;
                 MoveToCursor();
             }
+        }
+    }
+    if (Combat->IsStationary())
+    {
+        FHitResult Hit;
+        if (GetHitResultUnderCursor(ECC_Visibility, true, Hit))
+        {
+            Combat->AimStationary(Hit, EHeroAbility::Empty);
         }
     }
     Combat->Update(DeltaTime);
