@@ -59,6 +59,11 @@ void APortalPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
     const EHeroAbility Ability = Combat->AbilityForKey(Params.Key);
+    if (Ability == EHeroAbility::Shield)
+    {
+        if (Params.Event == IE_Pressed || Params.Event == IE_DoubleClick) Combat->ActivateShield();
+        return true;
+    }
     const bool bClick = Params.Key == EKeys::LeftMouseButton;
     if (Params.Key == EKeys::LeftShift)
     {

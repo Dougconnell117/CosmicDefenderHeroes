@@ -103,9 +103,8 @@ UTexture2D* UHeroCombat::GetSlotIcon(const FHeroSlot& Slot) const
         case EHeroAbility::Basic: return BasicIcon;
         case EHeroAbility::PowerPunch: return PunchIcon;
         case EHeroAbility::Dash: return DashIcon;
-        case EHeroAbility::Empty:
-            return Slot.Key == EKeys::S && FParse::Param(FCommandLine::Get(), TEXT("RoachShieldPreview"))
-                ? ShieldIcon.Get() : nullptr;
+        case EHeroAbility::Shield: return ShieldIcon;
+        case EHeroAbility::Empty: return nullptr;
     }
     return nullptr;
 }
@@ -119,6 +118,14 @@ void UHeroCombat::Initialize(APortalPlayerController* Owner)
     Controller->GetCharacter()->OnTakeAnyDamage.AddDynamic(this, &UHeroCombat::OnHeroDamaged);
     if (UGameplayStatics::GetCurrentLevelName(this) == TEXT("TrainingRoom"))
     {
+        // Training-only access until the level 2 unlock is implemented.
+        for (FHeroSlot& Slot : Slots)
+        {
+            if (Slot.Key == EKeys::S && Slot.Ability == EHeroAbility::Empty)
+            {
+                Slot.Ability = EHeroAbility::Shield;
+            }
+        }
         GetWorld()->SpawnActor<ATrainingTarget>(FVector(450, 0, 303), FRotator::ZeroRotator);
     }
 }
@@ -135,8 +142,30 @@ EHeroAbility UHeroCombat::AbilityForKey(FKey Key) const
     return EHeroAbility::Empty;
 }
 
-void UHeroCombat::OnHeroDamaged(AActor*, float Damage, const UDamageType*, AController*, AActor*)
+void UHeroCombat::ActivateShield()
 {
+    if (Health <= 0.f || GetCooldownSeconds(EHeroAbility::Shield) > 0.f) return;
+    const float Now = GetWorld()->TimeSeconds;
+    ShieldPoints = ShieldCapacity;
+    ShieldExpires = Now + ShieldDuration;
+    ShieldReady = Now + ShieldCooldown;
+}
+
+float UHeroCombat::GetShieldPoints() const
+{
+    return GetWorld()->TimeSeconds < ShieldExpires ? ShieldPoints : 0.f;
+}
+
+void UHeroCombat::OnHeroDamaged(AActor*, float Damage, const UDamageType* Type, AController*, AActor*)
+{
+    if (Damage <= 0.f) return;
+    if (GetShieldPoints() > 0.f)
+    {
+        const bool bPoison = Type && Type->IsA<URoachPoisonDamage>();
+        // The breaking hit is fully absorbed. Only later hits can reach health.
+        ShieldPoints = FMath::Max(0.f, ShieldPoints - Damage * (bPoison ? 0.5f : 1.f));
+        return;
+    }
     Health = FMath::Clamp(Health - Damage, 0.f, MaxHealth);
     if (Health == 0.f)
     {
@@ -415,6 +444,10 @@ void UHeroCombat::UpdateDash(float DeltaTime)
 float UHeroCombat::GetCooldownSeconds(EHeroAbility Ability) const
 {
     const float Now = GetWorld()->TimeSeconds;
+    if (Ability == EHeroAbility::Shield)
+    {
+        return FMath::Max(0.f, ShieldReady - Now);
+    }
     if (Ability == EHeroAbility::Dash)
     {
         return DashCharges == 0 ? FMath::Max(0.f, NextDashRecharge - Now) : 0.f;

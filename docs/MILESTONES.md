@@ -191,9 +191,9 @@ The `HeroCombat` section in `Config/DefaultGame.ini` defines the eight slots, ke
   - Flash a particle effect on Roach
   - Display temporary non-clickable text: “New power available — Press P to review.”
 - Implement the shield:
-  - Six-second duration
+  - Five-second duration
   - Twelve-second cooldown
-  - Damage absorption
+  - Absorb damage up to 30% of max health, including the entire breaking hit
   - Twice as effective against poison damage
 - Implement Blings and manual pickup.
 - Implement gear drops:

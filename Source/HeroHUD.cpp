@@ -2,6 +2,8 @@
 #include "LevelPortal.h"
 #include "EngineUtils.h"
 #include "Engine/Texture2D.h"
+#include "Camera/PlayerCameraManager.h"
+#include "GameFramework/Pawn.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Fonts/FontMeasure.h"
 #include "Rendering/DrawElements.h"
@@ -131,6 +133,34 @@ public:
         DrawRing(10, Combat.GetHealth(), UHeroCombat::MaxHealth, FLinearColor(0.85f, 0.06f, 0.08f), false);
         DrawRing(704, Combat.GetEnergy(), UHeroCombat::MaxEnergy,
             Combat.IsEnergyFlashing() ? FLinearColor::Red : FLinearColor(0.05f, 0.65f, 1.f), Combat.IsEnergyFlashing());
+        const float Shield = Combat.GetShieldPoints();
+        if (Shield > 0.f)
+        {
+            const FVector Center = Controller->GetPawn()->GetActorLocation();
+            FVector2D Screen, Edge;
+            if (Controller->ProjectWorldLocationToScreen(Center, Screen) &&
+                Controller->ProjectWorldLocationToScreen(Center + Controller->PlayerCameraManager->GetCameraRotation().Quaternion().GetRightVector() * 110.f, Edge))
+            {
+                const FVector2D Position = Geometry.AbsoluteToLocal(Geometry.LocalToAbsolute(FVector2D::ZeroVector) + Screen);
+                const float Radius = FVector2D::Distance(Screen, Edge);
+                TArray<FVector2f> Bubble;
+                for (int32 Index = 0; Index <= 64; ++Index)
+                {
+                    const float Angle = Index * 2 * PI / 64;
+                    Bubble.Add(FVector2f(Position) + FVector2f(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius);
+                }
+                for (int32 Pass = 0; Pass < 3; ++Pass)
+                {
+                    const float Alpha = Pass == 2 ? 0.9f : 0.14f;
+                    FSlateDrawElement::MakeLines(Out, Layer, Geometry.ToPaintGeometry(), Bubble,
+                        ESlateDrawEffect::None, FLinearColor(1.f, 0.55f, 0.06f, Alpha), true, (10.f - Pass * 4.f) * Scale);
+                }
+            }
+            const int32 Segments = FMath::Max(1, FMath::RoundToInt(64 * Shield / UHeroCombat::ShieldCapacity));
+            TArray<FVector2f> ShieldArc(Ring.GetData(), Segments + 1);
+            FSlateDrawElement::MakeLines(Out, Layer + 2, Rect(10,25,46,46), MoveTemp(ShieldArc),
+                ESlateDrawEffect::None, FLinearColor(1.f, 0.55f, 0.06f), true, 2.f * Scale);
+        }
         const float Progress = Combat.GetWaveProgress();
         if (Progress < 1.f)
         {

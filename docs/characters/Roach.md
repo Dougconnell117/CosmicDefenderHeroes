@@ -38,7 +38,7 @@ Roach has:
 
 - Enhanced strength
 - Enhanced speed
-- Poison immunity
+- Shield absorbs poison damage at half the normal point cost
 - Radiation immunity
 - Melee-focused combat
 - Dash-based mobility
@@ -60,7 +60,8 @@ At level 2:
 
 - **S:** damage-absorbing shield becomes available
 - The shield defaults to the third ability slot
-- Level 1 leaves S empty. Use `-RoachShieldPreview` to check the locked icon. In play, keep the shield close to Roach’s body with a smaller silhouette than the full bubble in the icon.
+- Level 1 leaves S empty outside TrainingRoom, where the shield is available for testing. The shield fits close to Roach’s body.
+- Shield lasts five seconds and starts a twelve-second cooldown on cast. Its capacity is 30% of max health. A hit that breaks the shield is fully absorbed. Subsequent hits damage health, including poison.
 - A top-center notification reads: **New power available — Press P to review.**
 
 The long-term kit will contain roughly 20 abilities, with eight assignable ability slots:

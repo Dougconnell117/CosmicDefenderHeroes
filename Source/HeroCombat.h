@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/DamageType.h"
 #include "InputCoreTypes.h"
 #include "HeroCombat.generated.h"
 
@@ -15,7 +16,13 @@ class UTexture2D;
 UENUM()
 enum class EHeroAbility : uint8
 {
-    Empty, Basic, PowerPunch, Dash
+    Empty, Basic, PowerPunch, Dash, Shield
+};
+
+UCLASS()
+class URoachPoisonDamage : public UDamageType
+{
+    GENERATED_BODY()
 };
 
 USTRUCT()
@@ -72,6 +79,8 @@ public:
     void CancelAttack();
     void RequestPowerPunch();
     void Dash(const FVector& Direction);
+    void ActivateShield();
+    float GetShieldPoints() const;
     void Update(float DeltaTime);
     AActor* GetTarget() const { return Target.Get(); }
     bool IsAttacking() const
@@ -95,6 +104,7 @@ public:
     UTexture2D* GetSlotIcon(const FHeroSlot& Slot) const;
     static constexpr float MaxEnergy = 500.f;
     static constexpr float MaxHealth = 100.f;
+    static constexpr float ShieldCapacity = 0.3f * MaxHealth;
 
 private:
     bool InRange() const;
@@ -131,6 +141,10 @@ private:
     int32 MaxDashCharges = 3;
     UPROPERTY(Config, EditAnywhere, Category="Combat", meta=(ClampMin="0.01"))
     float DashRechargeSeconds = 3.f;
+    UPROPERTY(Config, EditAnywhere, Category="Combat", meta=(ClampMin="0.01"))
+    float ShieldDuration = 5.f;
+    UPROPERTY(Config, EditAnywhere, Category="Combat", meta=(ClampMin="0.01"))
+    float ShieldCooldown = 12.f;
 
     UPROPERTY()
     TObjectPtr<APortalPlayerController> Controller;
@@ -162,6 +176,9 @@ private:
     int32 DashCharges = 0;
     float NextDashRecharge = 0.f;
     float DashRemaining = 0.f;
+    float ShieldPoints = 0.f;
+    float ShieldExpires = 0.f;
+    float ShieldReady = 0.f;
     float FlashUntil = 0.f;
     FVector WaveOrigin = FVector::ZeroVector;
     FVector WaveDirection = FVector::ForwardVector;
