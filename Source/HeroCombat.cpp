@@ -1,4 +1,6 @@
 #include "HeroCombat.h"
+#include "HeroEquipment.h"
+#include "Engine/LocalPlayer.h"
 #include "TrainingEncounter.h"
 #include "LevelPortal.h"
 #include "Animation/AnimInstance.h"
@@ -118,6 +120,7 @@ UTexture2D* UHeroCombat::GetSlotIcon(const FHeroSlot& Slot) const
 void UHeroCombat::Initialize(APortalPlayerController* Owner)
 {
     Controller = Owner;
+    Equipment = Owner->GetLocalPlayer()->GetSubsystem<UHeroEquipment>();
     Energy = MaxEnergy;
     if (ShieldMaterial)
     {
@@ -202,10 +205,22 @@ float UHeroCombat::GetShieldPoints() const
     return GetWorld()->TimeSeconds < ShieldExpires ? ShieldPoints : 0.f;
 }
 
-void UHeroCombat::OnHeroDamaged(AActor*, float Damage, const UDamageType* Type, AController*, AActor*)
+void UHeroCombat::OnHeroDamaged(AActor*, float Damage, const UDamageType* Type, AController*, AActor* Causer)
 {
     if (Damage <= 0.f) return;
-    if (GetShieldPoints() > 0.f)
+    const bool bShielded = GetShieldPoints() > 0.f;
+    if (!bShielded || !Equipment->ShieldFirst())
+    {
+        if (FMath::FRand() < Equipment->RatingFraction(EHeroStat::DodgeRating)) return;
+        Damage *= 1.f - Equipment->RatingFraction(EHeroStat::DefenseRating);
+        if (FMath::FRand() < Equipment->RatingFraction(EHeroStat::DeflectRating))
+        {
+            Damage *= 0.5f;
+            if (IsValid(Causer) && Causer->ActorHasTag(TEXT("Enemy")))
+                UGameplayStatics::ApplyDamage(Causer, Damage, Controller, Controller->GetPawn(), nullptr);
+        }
+    }
+    if (bShielded)
     {
         const bool bPoison = Type && Type->IsA<URoachPoisonDamage>();
         // The breaking hit is fully absorbed. Only later hits can reach health.
@@ -308,6 +323,7 @@ UAnimMontage* UHeroCombat::PlayAnimation(UAnimSequence* Clip, float Duration)
 void UHeroCombat::StartAttack()
 {
     const float Now = GetWorld()->TimeSeconds;
+    const float AttackInterval = 1.f / FMath::Max(0.1f, Equipment->GetTotal()[EHeroStat::AttackSpeed]);
     Swing = Queued;
     Queued = EHeroAbility::Empty;
     NextAttack = Now + AttackInterval;
@@ -364,6 +380,7 @@ void UHeroCombat::ResolveHit()
             }
         }
     }
+    bool bLanded = false;
     for (AActor* Enemy : Enemies)
     {
         if (!IsValid(Enemy) || Enemy->IsHidden()) continue;
@@ -372,11 +389,15 @@ void UHeroCombat::ResolveHit()
             && Hit.GetActor() != Enemy && (!Hit.GetActor() || !Hit.GetActor()->ActorHasTag(TEXT("Enemy")))) continue;
         const int32 Roll = bBasic ? FMath::RandRange(BasicDamageMin, BasicDamageMax)
                                   : FMath::RandRange(PunchDamageMin, PunchDamageMax);
-        const float Damage = UGameplayStatics::ApplyDamage(Enemy, Roll, Controller, Pawn, nullptr);
-        if (bBasic && Damage > 0.f)
-        {
-            Energy = FMath::Min(MaxEnergy, Energy + EnergyPerHit);
-        }
+        const float HitDamage = Equipment->RollDamage(Roll, FMath::FRand(), FMath::FRand());
+        bLanded |= UGameplayStatics::ApplyDamage(Enemy, HitDamage, Controller, Pawn, nullptr) > 0.f;
+    }
+    if (bLanded)
+    {
+        const FHeroStats& Stats = Equipment->GetTotal();
+        Health = FMath::Min(MaxHealth, Health + Stats[EHeroStat::HealthOnHit]);
+        const float Recovery = Stats[EHeroStat::EnergyOnHit] - (bBasic ? 0.f : Equipment->GetBase()[EHeroStat::EnergyOnHit]);
+        Energy = FMath::Min(MaxEnergy, Energy + Recovery);
     }
     if (!bStationary && (!Target.IsValid() || Target->IsHidden() || !Target->ActorHasTag(TEXT("Enemy"))))
     {
@@ -387,6 +408,13 @@ void UHeroCombat::ResolveHit()
 void UHeroCombat::Update(float DeltaTime)
 {
     const float Now = GetWorld()->TimeSeconds;
+    UCharacterMovementComponent* Movement = Controller->GetCharacter()->GetCharacterMovement();
+    const float Speed = Equipment->GetTotal()[EHeroStat::MovementSpeed];
+    if (Movement->MaxWalkSpeed != Speed)
+    {
+        Movement->MaxWalkSpeed = Speed;
+        Movement->MaxAcceleration = Speed * 100.f;
+    }
     if (ShieldShell && ShieldGlow && ShieldShell->IsVisible())
     {
         if (GetShieldPoints() <= 0.f)

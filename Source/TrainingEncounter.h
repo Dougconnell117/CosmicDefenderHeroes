@@ -2,12 +2,29 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "HeroEquipment.h"
 #include "TrainingEncounter.generated.h"
 
 class APortalPlayerController;
 class UBoxComponent;
 class UStaticMeshComponent;
 class UAnimSequence;
+
+UCLASS()
+class ATrainingGear : public AActor
+{
+    GENERATED_BODY()
+
+public:
+    ATrainingGear();
+    void SetItem(const FHeroGear& Gear);
+    const FHeroGear& GetItem() const { return Item; }
+
+private:
+    FHeroGear Item;
+    UPROPERTY()
+    TObjectPtr<class UTextRenderComponent> Label;
+};
 
 USTRUCT()
 struct FEnemyTier

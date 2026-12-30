@@ -1,0 +1,109 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/LocalPlayerSubsystem.h"
+#include "HeroEquipment.generated.h"
+
+enum class EHeroStat : uint8
+{
+    WeaponDamage, CritChance, CritDamage, AttackSpeed, MovementSpeed, HealthOnHit, EnergyOnHit,
+    BrutalRating, BrutalDamage, DodgeRating, DefenseRating, DeflectRating, Count
+};
+
+enum class EGearSlot : uint8 { Weapon, Head, Chest, Belt, Boots, Trinket, Count };
+enum class EGearQuality : uint8 { Common, Uncommon, Rare, Superior, Epic, Legendary, Count };
+
+struct FHeroStats
+{
+    float Values[static_cast<int32>(EHeroStat::Count)]{};
+    float& operator[](EHeroStat Stat) { return Values[static_cast<int32>(Stat)]; }
+    float operator[](EHeroStat Stat) const { return Values[static_cast<int32>(Stat)]; }
+};
+
+struct FGearBonus
+{
+    EHeroStat Stat;
+    float Value;
+};
+
+struct FHeroGear
+{
+    EGearSlot Slot = EGearSlot::Weapon;
+    EGearQuality Quality = EGearQuality::Common;
+    int32 ItemLevel = 1;
+    FName SetName;
+    TArray<FGearBonus> Bonuses;
+    FString GetName() const;
+};
+
+UCLASS(Config=Game)
+class UHeroEquipment : public ULocalPlayerSubsystem
+{
+    GENERATED_BODY()
+
+public:
+    virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+    const FHeroStats& GetBase() const { return Base; }
+    const FHeroStats& GetTotal() const { return Total; }
+    FHeroStats Preview(const FHeroGear& Candidate) const;
+    const TArray<FHeroGear>& GetBag() const { return Bag; }
+    const TArray<FHeroGear>& GetWorn() const { return Worn; }
+    const TArray<FHeroGear>& GetStock() const { return Stock; }
+    int32 GetSetCount(FName Name) const;
+    float RatingFraction(EHeroStat Stat) const;
+    float RollDamage(float Damage, float CritRoll, float BrutalRoll) const;
+    void TakeStock(int32 Index);
+    void AddGear(const FHeroGear& Item);
+    void Equip(int32 Index);
+    void Unequip(EGearSlot Slot);
+    FHeroGear RollGear(EGearSlot Slot, EGearQuality Quality, int32 Level, FName SetName = NAME_None) const;
+    static const TCHAR* SlotName(EGearSlot Slot);
+    static const TCHAR* QualityName(EGearQuality Quality);
+    static const TCHAR* StatName(EHeroStat Stat);
+    static FLinearColor QualityColor(EGearQuality Quality);
+    static FString FormatStat(EHeroStat Stat, float Value);
+    bool ShieldFirst() const { return bShieldFirst; }
+
+private:
+    void Recalculate();
+    FHeroStats Calculate(const TArray<FHeroGear>& Items) const;
+    UPROPERTY(Config)
+    float CriticalChance = 5.f;
+    UPROPERTY(Config)
+    float CriticalDamage = 150.f;
+    UPROPERTY(Config)
+    float BrutalDamage = 300.f;
+    UPROPERTY(Config)
+    float AttackSpeed = 1.666667f;
+    UPROPERTY(Config)
+    float MovementSpeed = 600.f;
+    UPROPERTY(Config)
+    float HealthOnHit = 0.f;
+    UPROPERTY(Config)
+    float EnergyOnHit = 22.f;
+    UPROPERTY(Config)
+    float WeaponDamage = 0.f;
+    UPROPERTY(Config)
+    float BrutalRating = 0.f;
+    UPROPERTY(Config)
+    float DodgeRating = 0.f;
+    UPROPERTY(Config)
+    float DefenseRating = 0.f;
+    UPROPERTY(Config)
+    float DeflectRating = 0.f;
+    UPROPERTY(Config)
+    float BrutalCurve = 900.f;
+    UPROPERTY(Config)
+    float DodgeCurve = 900.f;
+    UPROPERTY(Config)
+    float DefenseCurve = 900.f;
+    UPROPERTY(Config)
+    float DeflectCurve = 900.f;
+    UPROPERTY(Config)
+    bool bShieldFirst = false;
+    FHeroStats Base;
+    FHeroStats Total;
+    TArray<FHeroGear> Stock;
+    TArray<FHeroGear> Bag;
+    TArray<FHeroGear> Worn;
+};

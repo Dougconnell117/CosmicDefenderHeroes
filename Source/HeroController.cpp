@@ -1,5 +1,7 @@
 #include "LevelPortal.h"
 #include "HeroCombat.h"
+#include "HeroEquipment.h"
+#include "TrainingEncounter.h"
 #include "Blueprint/AIBlueprintHelperLibrary.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
@@ -10,6 +12,7 @@
 #include "NavigationSystem.h"
 
 TSharedRef<SWidget> CreateHeroHUD(APortalPlayerController* Controller);
+TSharedRef<SWidget> CreateCharacterSheet(APortalPlayerController* Controller);
 
 APortalPlayerController::APortalPlayerController()
 {
@@ -48,6 +51,7 @@ void APortalPlayerController::BeginPlay()
 
 void APortalPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 {
+    if (CharacterSheet) ToggleCharacterSheet();
     if (HeroHUD && GetWorld()->GetGameViewport())
     {
         GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(HeroHUD.ToSharedRef());
@@ -56,8 +60,27 @@ void APortalPlayerController::EndPlay(const EEndPlayReason::Type Reason)
     Super::EndPlay(Reason);
 }
 
+void APortalPlayerController::ToggleCharacterSheet()
+{
+    UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
+    if (!Viewport) return;
+    if (CharacterSheet)
+    {
+        Viewport->RemoveViewportWidgetContent(CharacterSheet.ToSharedRef());
+        CharacterSheet.Reset();
+        return;
+    }
+    CharacterSheet = CreateCharacterSheet(this);
+    Viewport->AddViewportWidgetContent(CharacterSheet.ToSharedRef(), 10);
+}
+
 bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
+    if (Params.Key == EKeys::C)
+    {
+        if (Params.Event == IE_Pressed) ToggleCharacterSheet();
+        return true;
+    }
     if (Params.Key == Combat->GetMedkitKey())
     {
         if (Params.Event == IE_Pressed || Params.Event == IE_DoubleClick) Combat->UseMedkit();
@@ -109,6 +132,7 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
         {
             FHitResult Hit;
             const bool bHit = GetHitResultUnderCursor(ECC_Visibility, true, Hit);
+            PendingGear.Reset();
             if (Ability == EHeroAbility::Dash)
             {
                 if (bHit)
@@ -131,6 +155,13 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
             }
             if (bClick && bHit)
             {
+                if (ATrainingGear* Gear = Cast<ATrainingGear>(Hit.GetActor()))
+                {
+                    Combat->CancelAttack();
+                    StopMovement();
+                    PendingGear = Gear;
+                    return true;
+                }
                 if (ALevelPortal* Portal = Cast<ALevelPortal>(Hit.GetActor()))
                 {
                     Combat->CancelAttack();
@@ -211,6 +242,21 @@ void APortalPlayerController::PlayerTick(float DeltaTime)
         }
     }
     Combat->Update(DeltaTime);
+    if (PendingGear.IsValid() && !Combat->IsDashing())
+    {
+        const FVector Position = PendingGear->GetActorLocation();
+        if (FVector::Dist2D(GetPawn()->GetActorLocation(), Position) <= 150.f)
+        {
+            Combat->GetEquipment()->AddGear(PendingGear->GetItem());
+            PendingGear->Destroy();
+            PendingGear.Reset();
+            StopMovement();
+        }
+        else if (!IsFollowingAPath())
+        {
+            UAIBlueprintHelperLibrary::SimpleMoveToLocation(this, Position);
+        }
+    }
     if (bMovingByClick && GetWorld()->TimeSeconds >= NextMoveUpdate)
     {
         MoveToCursor();

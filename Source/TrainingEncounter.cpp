@@ -8,6 +8,7 @@
 #include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/TextRenderComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -66,6 +67,37 @@ void ATrainingLaserGrid::Open()
 {
     Blocker->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Destroy();
+}
+
+ATrainingGear::ATrainingGear()
+{
+    auto* Box = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Gear"));
+    SetRootComponent(Box);
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Steel(TEXT("/Game/Characters/Knights/M_Steel"));
+    Box->SetStaticMesh(Cube.Object);
+    Box->SetMaterial(0, Steel.Object);
+    Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    Box->SetCollisionResponseToAllChannels(ECR_Ignore);
+    Box->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+    Box->SetCanEverAffectNavigation(false);
+    Box->SetWorldScale3D(FVector(0.55,0.55,0.4));
+    Label = CreateDefaultSubobject<UTextRenderComponent>(TEXT("ItemName"));
+    Label->SetupAttachment(Box);
+    Label->SetAbsolute(false, true, true);
+    Label->SetRelativeLocation(FVector(0,0,140));
+    Label->SetWorldRotation(FRotator(50,225,0));
+    Label->SetHorizontalAlignment(EHTA_Center);
+    Label->SetWorldSize(24.f);
+    Label->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    InitialLifeSpan = 360.f;
+}
+
+void ATrainingGear::SetItem(const FHeroGear& Gear)
+{
+    Item = Gear;
+    Label->SetText(FText::FromString(Item.GetName()));
+    Label->SetTextRenderColor(UHeroEquipment::QualityColor(Item.Quality).ToFColor(true));
 }
 
 ATrainingXP::ATrainingXP()
@@ -297,6 +329,15 @@ void ATrainingKnight::Defeat()
     Play(Death, false);
     SetLifeSpan(Death ? Death->GetPlayLength() + 0.4f : 1.f);
     if (Grid.IsValid()) Grid->Open();
+    if (Player.IsValid() && (Tier.Name == TEXT("Villain") || FMath::FRand() < 0.2f))
+    {
+        if (auto* Drop = GetWorld()->SpawnActor<ATrainingGear>(GetActorLocation() + FVector(0,65,-73), FRotator::ZeroRotator))
+        {
+            const auto Slot = static_cast<EGearSlot>(FMath::RandRange(0, 5));
+            const auto Quality = static_cast<EGearQuality>(FMath::RandRange(0, 5));
+            Drop->SetItem(Player->GetCombat()->GetEquipment()->RollGear(Slot, Quality, 1));
+        }
+    }
     if (auto* Orb = GetWorld()->SpawnActor<ATrainingXP>(GetActorLocation() - FVector(0,0,48), FRotator::ZeroRotator))
     {
         Orb->Value = Tier.XP;

@@ -15,6 +15,7 @@ class UTexture2D;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UStaticMesh;
+class UHeroEquipment;
 
 UENUM()
 enum class EHeroAbility : uint8
@@ -99,6 +100,7 @@ public:
     float GetLevelProgress() const { return LevelProgress; }
     float GetHealth() const { return Health; }
     float GetWaveProgress() const;
+    UHeroEquipment* GetEquipment() const { return Equipment; }
     FVector GetWaveOrigin() const { return WaveOrigin; }
     FVector GetWaveDirection() const { return WaveDirection; }
     static constexpr float WaveRange = 180.f;
@@ -124,16 +126,12 @@ private:
 
     UPROPERTY(Config, EditAnywhere, Category="Combat")
     TArray<FHeroSlot> Slots;
-    UPROPERTY(Config, EditAnywhere, Category="Combat", meta=(ClampMin="0.1"))
-    float AttackInterval = 0.6f;
     UPROPERTY(Config, EditAnywhere, Category="Combat")
     float AttackRange = 150.f;
     UPROPERTY(Config, EditAnywhere, Category="Combat")
     int32 BasicDamageMin = 10;
     UPROPERTY(Config, EditAnywhere, Category="Combat")
     int32 BasicDamageMax = 20;
-    UPROPERTY(Config, EditAnywhere, Category="Combat")
-    float EnergyPerHit = 22.f;
     UPROPERTY(Config, EditAnywhere, Category="Combat")
     float PunchCost = 30.f;
     UPROPERTY(Config, EditAnywhere, Category="Combat")
@@ -161,6 +159,8 @@ private:
 
     UPROPERTY()
     TObjectPtr<APortalPlayerController> Controller;
+    UPROPERTY()
+    TObjectPtr<UHeroEquipment> Equipment;
     UPROPERTY()
     TArray<TObjectPtr<UAnimSequence>> Attacks;
     UPROPERTY()

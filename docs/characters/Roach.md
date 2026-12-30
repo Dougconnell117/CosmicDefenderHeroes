@@ -97,6 +97,14 @@ Roach has exactly six equipment slots:
 
 Pressing **C** opens the character equipment page, displaying Roach's stats and equipment slots.
 
+The sheet stays live. Open **Test vendor**, select an item and choose **Take**. In **Backpack**, select the item and choose **Equip**. A replacement returns the previous piece to the backpack. Select equipped gear to inspect or unequip it. Hold **Alt** over a backpack or vendor item to compare it against the equipped item and see the net stat changes, including set bonuses. Gear stays with the local player during portal travel.
+
+The test vendor carries every slot at all six qualities. Common, Uncommon, Rare, Superior, Epic and Legendary have one through six distinct stat lines. Weapons always roll Weapon Damage, boots always roll Movement Speed and trinkets usually roll Weapon Damage. The test Carapace set is available on Rare and Epic items. Its cumulative bonuses are +5 Weapon Damage at two pieces, +100 Deflect Rating at four, and +100 Brutal Strike Rating at six.
+
+The HeroEquipment section in DefaultGame.ini controls Roach's starting stats. Flat Weapon Damage adds to the punch roll before a critical strike multiplies it by 150% or a brutal strike multiplies it by 300%. Brutal rolls only follow a critical hit. Gear recovery triggers once per successful attack, including a cleave. Basic Punch also generates its base 22 Energy.
+
+Ratings use rating / (rating + curve), initially with 900 for each curve. Dodge avoids the hit, Defense reduces damage, and Deflect halves the remainder and reflects that half. For testing, these resolve before Shield. Set bShieldFirst to True to test absorption before those checks.
+
 ## First Training Room encounter
 
 The Training Room contains three Skeleton Knights from *Justice's Lore*:

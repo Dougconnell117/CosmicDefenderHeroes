@@ -15,6 +15,8 @@ public:
     virtual bool InputKey(const FInputKeyEventArgs& Params) override;
     virtual void PlayerTick(float DeltaTime) override;
     class UHeroCombat* GetCombat() const { return Combat; }
+    bool IsSheetOpen() const { return CharacterSheet.IsValid(); }
+    void ToggleCharacterSheet();
 
 protected:
     virtual void BeginPlay() override;
@@ -26,6 +28,8 @@ private:
     TObjectPtr<class UHeroCombat> Combat;
     TWeakObjectPtr<class USpringArmComponent> CameraArm;
     TSharedPtr<class SWidget> HeroHUD;
+    TSharedPtr<class SWidget> CharacterSheet;
+    TWeakObjectPtr<class ATrainingGear> PendingGear;
     FVector LastDestination = FVector::ZeroVector;
     float DesiredZoom = 1400.f;
     float NextMoveUpdate = 0.f;
