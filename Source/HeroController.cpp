@@ -1,12 +1,19 @@
 #include "LevelPortal.h"
+#include "HeroCombat.h"
 #include "Blueprint/AIBlueprintHelperLibrary.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "InputKeyEventArgs.h"
 #include "NavigationSystem.h"
 
-TSharedRef<SWidget> CreateHeroHUD();
+TSharedRef<SWidget> CreateHeroHUD(APortalPlayerController* Controller);
+
+APortalPlayerController::APortalPlayerController()
+{
+    Combat = CreateDefaultSubobject<UHeroCombat>(TEXT("HeroCombat"));
+}
 
 void APortalPlayerController::BeginPlay()
 {
@@ -15,6 +22,7 @@ void APortalPlayerController::BeginPlay()
     {
         return;
     }
+    Combat->Initialize(this);
     CameraArm = GetCharacter()->FindComponentByClass<USpringArmComponent>();
     if (CameraArm.IsValid())
     {
@@ -26,7 +34,7 @@ void APortalPlayerController::BeginPlay()
     }
     if (UGameViewportClient* Viewport = GetWorld()->GetGameViewport())
     {
-        HeroHUD = CreateHeroHUD();
+        HeroHUD = CreateHeroHUD(this);
         Viewport->AddViewportWidgetContent(HeroHUD.ToSharedRef());
     }
 }
@@ -43,34 +51,50 @@ void APortalPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 
 bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
-    if (Params.Key == EKeys::LeftMouseButton)
+    const EHeroAbility Ability = Combat->AbilityForKey(Params.Key);
+    const bool bClick = Params.Key == EKeys::LeftMouseButton;
+    if (bClick || Ability != EHeroAbility::Empty)
     {
         if (Params.Event == IE_Released)
         {
-            bMovingByClick = false;
+            if (bClick) bMovingByClick = false;
+            if (Ability == EHeroAbility::Basic) Combat->ReleaseBasic();
         }
-        else if (GetCharacter() && (Params.Event == IE_Pressed || Params.Event == IE_DoubleClick))
+        else if (GetCharacter() && Combat->GetHealth() > 0.f && !Combat->IsDashing() &&
+            (Params.Event == IE_Pressed || Params.Event == IE_DoubleClick))
         {
             bMovingByClick = false;
-            AttackTarget.Reset();
-            StopMovement();
             FHitResult Hit;
-            if (GetHitResultUnderCursor(ECC_Visibility, true, Hit))
+            const bool bHit = GetHitResultUnderCursor(ECC_Visibility, true, Hit);
+            if (bClick && bHit)
             {
                 if (ALevelPortal* Portal = Cast<ALevelPortal>(Hit.GetActor()))
                 {
+                    Combat->CancelAttack();
+                    StopMovement();
                     Portal->Activate(this);
+                    return true;
                 }
-                else if (Hit.GetActor() && Hit.GetActor()->ActorHasTag(TEXT("Enemy")))
-                {
-                    AttackTarget = Hit.GetActor();
-                    UpdateAttackApproach();
-                }
-                else
-                {
-                    bMovingByClick = true;
-                    MoveToCursor();
-                }
+            }
+            if (Ability == EHeroAbility::Dash && bHit)
+            {
+                Combat->Dash(Hit.ImpactPoint - GetPawn()->GetActorLocation());
+            }
+            else if (bHit && Hit.GetActor() && Hit.GetActor()->ActorHasTag(TEXT("Enemy")) &&
+                Ability != EHeroAbility::Empty)
+            {
+                Combat->SelectTarget(Hit.GetActor(), Ability);
+            }
+            else if (Ability == EHeroAbility::PowerPunch)
+            {
+                Combat->RequestPowerPunch();
+            }
+            else if (bClick)
+            {
+                Combat->CancelAttack();
+                StopMovement();
+                bMovingByClick = bHit;
+                if (bHit) MoveToCursor();
             }
         }
         return true;
@@ -93,17 +117,14 @@ void APortalPlayerController::PlayerTick(float DeltaTime)
     {
         CameraArm->TargetArmLength = FMath::FInterpTo(CameraArm->TargetArmLength, DesiredZoom, DeltaTime, 10.f);
     }
-    if (!GetCharacter() || GetWorld()->TimeSeconds < NextMoveUpdate)
+    if (!GetCharacter() || !IsLocalController() || Combat->GetHealth() <= 0.f)
     {
         return;
     }
-    if (bMovingByClick)
+    Combat->Update(DeltaTime);
+    if (bMovingByClick && GetWorld()->TimeSeconds >= NextMoveUpdate)
     {
         MoveToCursor();
-    }
-    else if (AttackTarget.IsValid())
-    {
-        UpdateAttackApproach();
     }
 }
 
@@ -122,23 +143,5 @@ void APortalPlayerController::MoveToCursor()
     {
         LastDestination = Goal.Location;
         UAIBlueprintHelperLibrary::SimpleMoveToLocation(this, Goal.Location);
-    }
-}
-
-void APortalPlayerController::UpdateAttackApproach()
-{
-    NextMoveUpdate = GetWorld()->TimeSeconds + 0.1f;
-    const FVector Target = AttackTarget->GetActorLocation();
-    const FVector Offset = GetPawn()->GetActorLocation() - Target;
-    if (Offset.Size2D() <= 150.f)
-    {
-        StopMovement();
-        return;
-    }
-    const FVector Goal = Target + Offset.GetSafeNormal2D() * 100.f;
-    if (!Goal.Equals(LastDestination, 20.f) || !IsFollowingAPath())
-    {
-        LastDestination = Goal;
-        UAIBlueprintHelperLibrary::SimpleMoveToLocation(this, Goal);
     }
 }

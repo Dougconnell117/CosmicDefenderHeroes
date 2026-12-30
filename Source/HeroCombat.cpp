@@ -1,0 +1,336 @@
+#include "HeroCombat.h"
+#include "LevelPortal.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimSequence.h"
+#include "Blueprint/AIBlueprintHelperLibrary.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "Materials/MaterialInterface.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "TimerManager.h"
+#include "UObject/ConstructorHelpers.h"
+
+ATrainingTarget::ATrainingTarget()
+{
+    PrimaryActorTick.bCanEverTick = true;
+    PrimaryActorTick.bStartWithTickEnabled = false;
+    Tags.Add(TEXT("Enemy"));
+    RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+    Visual = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Target"));
+    Visual->SetupAttachment(RootComponent);
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Color(TEXT("/Game/TopDown/MI_Colorway"));
+    Visual->SetStaticMesh(Cylinder.Object);
+    Visual->SetMaterial(0, Color.Object);
+    Visual->SetRelativeScale3D(FVector(0.95, 0.95, 1.85));
+    Visual->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    Visual->SetCollisionResponseToAllChannels(ECR_Ignore);
+    Visual->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+    Visual->SetCanEverAffectNavigation(false);
+    Visual->SetGenerateOverlapEvents(false);
+}
+
+float ATrainingTarget::TakeDamage(float Amount, const FDamageEvent& Event, AController* EventInstigator, AActor* Causer)
+{
+    if (Health <= 0.f || Amount <= 0.f)
+    {
+        return 0.f;
+    }
+    const float Applied = FMath::Min(Amount, Health);
+    Health -= Applied;
+    if (Health == 0.f)
+    {
+        SetActorHiddenInGame(true);
+        SetActorEnableCollision(false);
+        GetWorldTimerManager().SetTimer(ResetTimer, this, &ATrainingTarget::ResetTarget, 3.f);
+    }
+    else
+    {
+        HitTime = 0.2f;
+        SetActorTickEnabled(true);
+    }
+    Super::TakeDamage(Applied, Event, EventInstigator, Causer);
+    return Applied;
+}
+
+void ATrainingTarget::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    HitTime = FMath::Max(0.f, HitTime - DeltaSeconds);
+    Visual->SetRelativeRotation(FRotator(12.f * FMath::Sin(HitTime * PI / 0.2f), 0, 0));
+    if (HitTime == 0.f)
+    {
+        SetActorTickEnabled(false);
+    }
+}
+
+void ATrainingTarget::ResetTarget()
+{
+    Health = MaxHealth;
+    SetActorHiddenInGame(false);
+    SetActorEnableCollision(true);
+}
+
+UHeroCombat::UHeroCombat()
+{
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> First(TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_01"));
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> Second(TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_02"));
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> Third(TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_03"));
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> Charged(TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_ChargedAttack"));
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> DashAnimation(TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jump/MM_Dash"));
+    Attacks = {First.Object, Second.Object, Third.Object};
+    PunchClip = Charged.Object;
+    DashClip = DashAnimation.Object;
+}
+
+void UHeroCombat::Initialize(APortalPlayerController* Owner)
+{
+    Controller = Owner;
+    Controller->GetCharacter()->OnTakeAnyDamage.AddDynamic(this, &UHeroCombat::OnHeroDamaged);
+    if (UGameplayStatics::GetCurrentLevelName(this) == TEXT("TrainingRoom"))
+    {
+        GetWorld()->SpawnActor<ATrainingTarget>(FVector(240, 0, 303), FRotator::ZeroRotator);
+    }
+}
+
+EHeroAbility UHeroCombat::AbilityForKey(FKey Key) const
+{
+    for (const FHeroSlot& Slot : Slots)
+    {
+        if (Slot.Key == Key)
+        {
+            return Slot.Ability;
+        }
+    }
+    return EHeroAbility::Empty;
+}
+
+void UHeroCombat::OnHeroDamaged(AActor*, float Damage, const UDamageType*, AController*, AActor*)
+{
+    Health = FMath::Clamp(Health - Damage, 0.f, MaxHealth);
+    if (Health == 0.f)
+    {
+        CancelAttack();
+        Controller->StopMovement();
+    }
+}
+
+void UHeroCombat::CancelAttack()
+{
+    bHeld = false;
+    Queued = Swing = EHeroAbility::Empty;
+    Target.Reset();
+}
+
+void UHeroCombat::SelectTarget(AActor* Enemy, EHeroAbility Ability)
+{
+    if (!IsValid(Enemy) || !Enemy->ActorHasTag(TEXT("Enemy")) || Enemy->IsHidden() || IsDashing() || Health <= 0.f)
+    {
+        return;
+    }
+    if (Target.Get() != Enemy)
+    {
+        CancelAttack();
+        Target = Enemy;
+    }
+    if (Ability == EHeroAbility::Basic)
+    {
+        bHeld = true;
+        Queued = Ability;
+    }
+    else
+    {
+        RequestPowerPunch();
+    }
+}
+
+void UHeroCombat::RequestPowerPunch()
+{
+    if (Energy < PunchCost)
+    {
+        FlashUntil = GetWorld()->TimeSeconds + 0.45f;
+    }
+    else if (Target.IsValid() && !IsDashing() && Health > 0.f)
+    {
+        Queued = EHeroAbility::PowerPunch;
+    }
+}
+
+bool UHeroCombat::InRange() const
+{
+    return Target.IsValid() && FVector::DistSquared(Controller->GetPawn()->GetActorLocation(), Target->GetActorLocation())
+        <= FMath::Square(AttackRange);
+}
+
+void UHeroCombat::PlayAnimation(UAnimSequence* Clip, float Duration)
+{
+    if (UAnimInstance* Anim = Controller->GetCharacter()->GetMesh()->GetAnimInstance(); Anim && Clip)
+    {
+        // Navigation and the swept dash own displacement. Extract montage motion without moving the pawn.
+        Anim->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
+        Anim->PlaySlotAnimationAsDynamicMontage(Clip, TEXT("DefaultSlot"), 0.05f, 0.08f, Clip->GetPlayLength() / Duration);
+    }
+}
+
+void UHeroCombat::StartAttack()
+{
+    const float Now = GetWorld()->TimeSeconds;
+    Swing = Queued;
+    Queued = EHeroAbility::Empty;
+    LastAttack = Swing;
+    NextAttack = Now + AttackInterval;
+    HitAt = Now + AttackInterval * (Swing == EHeroAbility::Basic ? 0.35f : 0.55f);
+    const FVector Direction = Target->GetActorLocation() - Controller->GetPawn()->GetActorLocation();
+    Controller->GetPawn()->SetActorRotation(FRotator(0, Direction.Rotation().Yaw, 0));
+    if (Swing == EHeroAbility::PowerPunch)
+    {
+        Energy -= PunchCost;
+        PlayAnimation(PunchClip, AttackInterval);
+    }
+    else
+    {
+        PlayAnimation(Attacks[ComboIndex], AttackInterval);
+        ComboIndex = (ComboIndex + 1) % Attacks.Num();
+    }
+}
+
+void UHeroCombat::ResolveHit()
+{
+    const EHeroAbility Attack = Swing;
+    Swing = EHeroAbility::Empty;
+    if (!InRange() || Target->IsHidden())
+    {
+        return;
+    }
+    FHitResult Hit;
+    FCollisionQueryParams Query;
+    Query.AddIgnoredActor(Controller->GetPawn());
+    if (GetWorld()->LineTraceSingleByChannel(Hit, Controller->GetPawn()->GetActorLocation(),
+        Target->GetActorLocation(), ECC_Visibility, Query) && Hit.GetActor() != Target.Get())
+    {
+        return;
+    }
+    const bool bBasic = Attack == EHeroAbility::Basic;
+    const float Damage = UGameplayStatics::ApplyDamage(Target.Get(), bBasic ? BasicDamage : PunchDamage,
+        Controller, Controller->GetPawn(), nullptr);
+    if (Damage > 0.f)
+    {
+        LastDamage = Damage;
+        DamageUntil = GetWorld()->TimeSeconds + 0.5f;
+        if (bBasic)
+        {
+            Energy = FMath::Min(MaxEnergy, Energy + EnergyPerHit);
+        }
+    }
+    if (!Target.IsValid() || Target->IsHidden())
+    {
+        CancelAttack();
+    }
+}
+
+void UHeroCombat::Update(float DeltaTime)
+{
+    if (IsDashing())
+    {
+        UpdateDash(DeltaTime);
+        return;
+    }
+    if (!Target.IsValid() || Target->IsHidden())
+    {
+        CancelAttack();
+        return;
+    }
+    const float Now = GetWorld()->TimeSeconds;
+    if (Swing != EHeroAbility::Empty && Now >= HitAt)
+    {
+        ResolveHit();
+    }
+    if (!Target.IsValid() || Now < NextAttack)
+    {
+        return;
+    }
+    if (Queued == EHeroAbility::Empty && bHeld)
+    {
+        Queued = EHeroAbility::Basic;
+    }
+    if (Queued == EHeroAbility::Empty)
+    {
+        return;
+    }
+    if (InRange())
+    {
+        Controller->StopMovement();
+        StartAttack();
+    }
+    else if (!Controller->IsFollowingAPath())
+    {
+        const FVector Offset = Controller->GetPawn()->GetActorLocation() - Target->GetActorLocation();
+        UAIBlueprintHelperLibrary::SimpleMoveToLocation(Controller, Target->GetActorLocation() + Offset.GetSafeNormal2D() * (AttackRange * 0.6f));
+    }
+}
+
+void UHeroCombat::Dash(const FVector& Direction)
+{
+    const float Now = GetWorld()->TimeSeconds;
+    if (Now < NextDash || Direction.IsNearlyZero() || Health <= 0.f)
+    {
+        return;
+    }
+    Controller->StopMovement();
+    CancelAttack();
+    DashDirection = Direction.GetSafeNormal2D();
+    DashRemaining = DashDuration;
+    NextDash = Now + DashCooldown;
+    Controller->GetPawn()->SetActorRotation(DashDirection.Rotation());
+    PlayAnimation(DashClip, DashDuration);
+}
+
+void UHeroCombat::UpdateDash(float DeltaTime)
+{
+    const float Step = FMath::Min(DeltaTime, DashRemaining);
+    auto* Movement = Controller->GetCharacter()->GetCharacterMovement();
+    const FVector Start = Controller->GetPawn()->GetActorLocation();
+    const FVector Velocity = DashDirection * (DashDistance / DashDuration);
+    FVector Delta = Velocity * Step;
+    if (Movement->IsMovingOnGround() && Movement->CurrentFloor.IsWalkableFloor())
+    {
+        const FVector Normal = Movement->CurrentFloor.HitResult.ImpactNormal;
+        Delta.Z = -FVector::DotProduct(Delta, Normal) / FMath::Max(Normal.Z, 0.01);
+    }
+    FHitResult Hit;
+    const FQuat Rotation = Controller->GetPawn()->GetActorQuat();
+    Movement->SafeMoveUpdatedComponent(Delta, Rotation, true, Hit);
+    if (Hit.IsValidBlockingHit() && Movement->IsWalkable(Hit))
+    {
+        Delta = Velocity * Step * (1.f - Hit.Time);
+        Delta.Z = -FVector::DotProduct(Delta, Hit.ImpactNormal) / FMath::Max(Hit.ImpactNormal.Z, 0.01);
+        Movement->SafeMoveUpdatedComponent(Delta, Rotation, true, Hit);
+    }
+    const FVector Travel = Controller->GetPawn()->GetActorLocation() - Start;
+    const bool bBlocked = FVector::DotProduct(Travel, DashDirection) < Velocity.Size() * Step - 1.f;
+    DashRemaining = bBlocked ? 0.f : DashRemaining - Step;
+}
+
+float UHeroCombat::GetCooldownFraction(EHeroAbility Ability) const
+{
+    const float Now = GetWorld()->TimeSeconds;
+    if (Ability == EHeroAbility::Dash)
+    {
+        return FMath::Clamp((NextDash - Now) / DashCooldown, 0.f, 1.f);
+    }
+    return Ability == LastAttack ? FMath::Clamp((NextAttack - Now) / AttackInterval, 0.f, 1.f) : 0.f;
+}
+
+float UHeroCombat::GetDamageTimeLeft() const
+{
+    return FMath::Max(0.f, DamageUntil - GetWorld()->TimeSeconds);
+}
+
+bool UHeroCombat::IsEnergyFlashing() const
+{
+    return GetWorld()->TimeSeconds < FlashUntil;
+}

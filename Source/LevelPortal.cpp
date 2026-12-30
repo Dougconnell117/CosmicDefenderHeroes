@@ -1,5 +1,7 @@
 #include "LevelPortal.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/World.h"
+#include "Modules/ModuleManager.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"

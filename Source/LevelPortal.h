@@ -11,9 +11,10 @@ class APortalPlayerController : public APlayerController
     GENERATED_BODY()
 
 public:
+    APortalPlayerController();
     virtual bool InputKey(const FInputKeyEventArgs& Params) override;
     virtual void PlayerTick(float DeltaTime) override;
-    AActor* GetAttackTarget() const { return AttackTarget.Get(); }
+    class UHeroCombat* GetCombat() const { return Combat; }
 
 protected:
     virtual void BeginPlay() override;
@@ -21,8 +22,8 @@ protected:
 
 private:
     void MoveToCursor();
-    void UpdateAttackApproach();
-    TWeakObjectPtr<AActor> AttackTarget;
+    UPROPERTY()
+    TObjectPtr<class UHeroCombat> Combat;
     TWeakObjectPtr<class USpringArmComponent> CameraArm;
     TSharedPtr<class SWidget> HeroHUD;
     FVector LastDestination = FVector::ZeroVector;

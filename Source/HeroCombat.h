@@ -1,0 +1,134 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "GameFramework/Actor.h"
+#include "InputCoreTypes.h"
+#include "HeroCombat.generated.h"
+
+class APortalPlayerController;
+class UAnimSequence;
+class UStaticMeshComponent;
+
+UENUM()
+enum class EHeroAbility : uint8
+{
+    Empty, Basic, PowerPunch, Dash
+};
+
+USTRUCT()
+struct FHeroSlot
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere)
+    FKey Key;
+
+    UPROPERTY(EditAnywhere)
+    EHeroAbility Ability = EHeroAbility::Empty;
+};
+
+UCLASS()
+class ATrainingTarget : public AActor
+{
+    GENERATED_BODY()
+
+public:
+    ATrainingTarget();
+    virtual float TakeDamage(float Amount, const FDamageEvent& Event, AController* Instigator, AActor* Causer) override;
+    virtual void Tick(float DeltaSeconds) override;
+    float GetHealth() const { return Health; }
+    static constexpr float MaxHealth = 100.f;
+
+private:
+    void ResetTarget();
+
+    UPROPERTY()
+    TObjectPtr<UStaticMeshComponent> Visual;
+    float Health = MaxHealth;
+    float HitTime = 0.f;
+    FTimerHandle ResetTimer;
+};
+
+UCLASS(Config=Game, DefaultConfig)
+class UHeroCombat : public UActorComponent
+{
+    GENERATED_BODY()
+
+public:
+    UHeroCombat();
+    void Initialize(APortalPlayerController* Owner);
+    EHeroAbility AbilityForKey(FKey Key) const;
+    void SelectTarget(AActor* Target, EHeroAbility Ability);
+    void ReleaseBasic() { bHeld = false; }
+    void CancelAttack();
+    void RequestPowerPunch();
+    void Dash(const FVector& Direction);
+    void Update(float DeltaTime);
+    AActor* GetTarget() const { return Target.Get(); }
+    float GetCooldownFraction(EHeroAbility Ability) const;
+    float GetEnergy() const { return Energy; }
+    float GetHealth() const { return Health; }
+    float GetLastDamage() const { return LastDamage; }
+    float GetDamageTimeLeft() const;
+    bool IsEnergyFlashing() const;
+    bool IsDashing() const { return DashRemaining > 0.f; }
+    const TArray<FHeroSlot>& GetSlots() const { return Slots; }
+    static constexpr float MaxEnergy = 100.f;
+    static constexpr float MaxHealth = 100.f;
+
+private:
+    bool InRange() const;
+    void StartAttack();
+    void ResolveHit();
+    void PlayAnimation(UAnimSequence* Clip, float Duration);
+    void UpdateDash(float DeltaTime);
+    UFUNCTION()
+    void OnHeroDamaged(AActor* Actor, float Damage, const UDamageType* Type, AController* Instigator, AActor* Causer);
+
+    UPROPERTY(Config, EditAnywhere, Category="Combat")
+    TArray<FHeroSlot> Slots;
+    UPROPERTY(Config, EditAnywhere, Category="Combat", meta=(ClampMin="0.1"))
+    float AttackInterval = 0.6f;
+    UPROPERTY(Config, EditAnywhere, Category="Combat")
+    float AttackRange = 150.f;
+    UPROPERTY(Config, EditAnywhere, Category="Combat")
+    float BasicDamage = 10.f;
+    UPROPERTY(Config, EditAnywhere, Category="Combat")
+    float EnergyPerHit = 10.f;
+    UPROPERTY(Config, EditAnywhere, Category="Combat")
+    float PunchCost = 30.f;
+    UPROPERTY(Config, EditAnywhere, Category="Combat")
+    float PunchDamage = 40.f;
+    UPROPERTY(Config, EditAnywhere, Category="Combat")
+    float DashDistance = 500.f;
+    UPROPERTY(Config, EditAnywhere, Category="Combat")
+    float DashDuration = 0.2f;
+    UPROPERTY(Config, EditAnywhere, Category="Combat")
+    float DashCooldown = 1.f;
+
+    UPROPERTY()
+    TObjectPtr<APortalPlayerController> Controller;
+    UPROPERTY()
+    TArray<TObjectPtr<UAnimSequence>> Attacks;
+    UPROPERTY()
+    TObjectPtr<UAnimSequence> PunchClip;
+    UPROPERTY()
+    TObjectPtr<UAnimSequence> DashClip;
+    TWeakObjectPtr<AActor> Target;
+    EHeroAbility Queued = EHeroAbility::Empty;
+    EHeroAbility Swing = EHeroAbility::Empty;
+    EHeroAbility LastAttack = EHeroAbility::Empty;
+    FVector DashDirection = FVector::ZeroVector;
+    float Energy = 0.f;
+    float Health = MaxHealth;
+    float NextAttack = 0.f;
+    float HitAt = 0.f;
+    float NextDash = 0.f;
+    float DashRemaining = 0.f;
+    float FlashUntil = 0.f;
+    float DamageUntil = 0.f;
+    float LastDamage = 0.f;
+    int32 ComboIndex = 0;
+    bool bHeld = false;
+};

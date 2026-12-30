@@ -1,3 +1,6 @@
+#include "HeroCombat.h"
+#include "LevelPortal.h"
+#include "EngineUtils.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/SLeafWidget.h"
@@ -6,10 +9,12 @@ class SHeroHUD final : public SLeafWidget
 {
 public:
     SLATE_BEGIN_ARGS(SHeroHUD) {}
+        SLATE_ARGUMENT(APortalPlayerController*, Controller)
     SLATE_END_ARGS()
 
-    void Construct(const FArguments&)
+    void Construct(const FArguments& Args)
     {
+        Controller = Args._Controller;
         SetVisibility(EVisibility::HitTestInvisible);
     }
 
@@ -21,6 +26,11 @@ public:
     virtual int32 OnPaint(const FPaintArgs&, const FGeometry& Geometry, const FSlateRect&,
         FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const override
     {
+        if (!Controller.IsValid() || !Controller->GetCombat())
+        {
+            return Layer;
+        }
+        const UHeroCombat& Combat = *Controller->GetCombat();
         const FVector2D Size = Geometry.GetLocalSize();
         const float Scale = FMath::Min(1.0, Size.X / 800.0);
         const FVector2D Origin(Size.X / 2 - 380 * Scale, Size.Y - 100 * Scale);
@@ -43,29 +53,72 @@ public:
         const FLinearColor Panel(0.015f, 0.025f, 0.04f, 0.92f);
         Box(0, 26, 126, 52, Panel);
         Label(10, 32, TEXT("Health"));
-        Box(10, 55, 106, 12, FLinearColor(0.85f, 0.06f, 0.08f));
-        const TCHAR* Keys[] = {TEXT("LMB"), TEXT("A"), TEXT("S"), TEXT("D"), TEXT("F"), TEXT("G"), TEXT("H"), TEXT("RMB")};
+        Box(10, 55, 106 * Combat.GetHealth() / UHeroCombat::MaxHealth, 12, FLinearColor(0.85f, 0.06f, 0.08f));
+        const TArray<FHeroSlot>& Slots = Combat.GetSlots();
         for (int32 Index = 0; Index < 8; ++Index)
         {
             const float X = 140 + Index * 60;
             Box(X, 18, 56, 60, Panel);
-            Label(X + 5, 55, Keys[Index]);
+            if (!Slots.IsValidIndex(Index)) continue;
+            const FHeroSlot& Slot = Slots[Index];
+            const FString Key = Slot.Key == EKeys::LeftMouseButton ? TEXT("LMB") :
+                Slot.Key == EKeys::RightMouseButton ? TEXT("RMB") : Slot.Key.GetDisplayName().ToString();
+            Label(X + 5, 55, *Key);
+            if (Slot.Ability == EHeroAbility::Empty) continue;
+            const TCHAR* Name = Slot.Ability == EHeroAbility::Basic ? TEXT("Hit") :
+                Slot.Ability == EHeroAbility::PowerPunch ? TEXT("Punch") : TEXT("Dash");
+            Label(X + 5, 26, Name);
+            const float Cooldown = Combat.GetCooldownFraction(Slot.Ability);
+            if (Cooldown > 0.f)
+            {
+                Box(X, 18, 56, 60 * Cooldown, FLinearColor(0.18f, 0.32f, 0.5f, 0.75f));
+            }
         }
         Box(632, 18, 128, 60, Panel);
-        Label(644, 39, TEXT("Energy"));
+        Label(644, 30, TEXT("Energy"));
+        Label(644, 49, *FString::FromInt(FMath::RoundToInt(Combat.GetEnergy())));
+        const float Fill = Combat.GetEnergy() / UHeroCombat::MaxEnergy;
         TArray<FVector2f> Ring;
         for (int32 Index = 0; Index <= 64; ++Index)
         {
-            const float Angle = Index * 2 * PI / 64;
+            const float Angle = Index * 2 * PI / 64 - PI / 2;
             Ring.Add(FVector2f(23 + 20 * FMath::Cos(Angle), 23 + 20 * FMath::Sin(Angle)) * Scale);
         }
-        FSlateDrawElement::MakeLines(Out, Layer + 1, Rect(704,25,46,46), MoveTemp(Ring),
-            ESlateDrawEffect::None, FLinearColor(0.05f, 0.65f, 1.f), true, 5 * Scale);
+        const FLinearColor RingColor = Combat.IsEnergyFlashing() ? FLinearColor::Red : FLinearColor(0.12f, 0.16f, 0.2f);
+        FSlateDrawElement::MakeLines(Out, Layer + 1, Rect(704,25,46,46), Ring,
+            ESlateDrawEffect::None, RingColor, true, 5 * Scale);
+        if (Fill > 0 && !Combat.IsEnergyFlashing())
+        {
+            Ring.SetNum(1 + FMath::RoundToInt(64 * Fill));
+            FSlateDrawElement::MakeLines(Out, Layer + 2, Rect(704,25,46,46), MoveTemp(Ring),
+                ESlateDrawEffect::None, FLinearColor(0.05f, 0.65f, 1.f), true, 5 * Scale);
+        }
+        for (TActorIterator<ATrainingTarget> It(Controller->GetWorld()); It; ++It)
+        {
+            FVector2D Screen;
+            if (!Controller->ProjectWorldLocationToScreen(It->GetActorLocation() + FVector(0,0,120), Screen)) continue;
+            const FVector2D Anchor = Geometry.AbsoluteToLocal(Geometry.LocalToAbsolute(FVector2D::ZeroVector) + Screen);
+            const float X = (Anchor.X - Origin.X) / Scale - 50;
+            const float Y = (Anchor.Y - Origin.Y) / Scale;
+            if (It->GetHealth() > 0)
+            {
+                Box(X, Y, 100, 10, Panel);
+                Box(X + 2, Y + 2, 96 * It->GetHealth() / ATrainingTarget::MaxHealth, 6, FLinearColor::Red);
+                Label(X + 30, Y - 20, *FString::FromInt(FMath::RoundToInt(It->GetHealth())));
+            }
+            if (Combat.GetDamageTimeLeft() > 0.f)
+            {
+                Label(X + 38, Y - 60 + 25 * Combat.GetDamageTimeLeft(), *FString::Printf(TEXT("-%d"), FMath::RoundToInt(Combat.GetLastDamage())));
+            }
+        }
         return Layer + 2;
     }
+
+private:
+    TWeakObjectPtr<APortalPlayerController> Controller;
 };
 
-TSharedRef<SWidget> CreateHeroHUD()
+TSharedRef<SWidget> CreateHeroHUD(APortalPlayerController* Controller)
 {
-    return SNew(SHeroHUD);
+    return SNew(SHeroHUD).Controller(Controller);
 }
