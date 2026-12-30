@@ -1,4 +1,5 @@
 #include "HeroCombat.h"
+#include "TrainingEncounter.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "LevelPortal.h"
 #include "EngineUtils.h"
@@ -187,41 +188,59 @@ public:
         }
         FHitResult CursorHit;
         Controller->GetHitResultUnderCursor(ECC_Visibility, true, CursorHit);
-        const ATrainingTarget* Hovered = Cast<ATrainingTarget>(CursorHit.GetActor());
+        const AActor* Hovered = CursorHit.GetActor();
         int32 Row = 0;
-        const auto EnemyBar = [&](const ATrainingTarget& Enemy, float Opacity)
+        const auto EnemyBar = [&](float Health, float Maximum, const FString& Name, FLinearColor Color, float Opacity, const TArray<FText>* Affixes)
         {
             const float X = 220.f;
-            const float Y = (20.f - Origin.Y) / Scale + Row++ * 42.f;
-            const float Fill = Enemy.GetHealth() / ATrainingTarget::MaxHealth;
-            Box(X, Y, 320, 38, FLinearColor(0.015f, 0.025f, 0.04f, Opacity));
+            const float Y = (20.f - Origin.Y) / Scale + Row++ * 56.f;
+            const float Fill = Health / Maximum;
+            Box(X, Y, 320, 50, FLinearColor(0.015f, 0.025f, 0.04f, Opacity));
             Box(X + 6, Y + 23, 308, 9, FLinearColor(0.12f, 0.12f, 0.12f, Opacity));
             Box(X + 6, Y + 23, 308 * Fill, 9, FLinearColor(0.85f, 0.06f, 0.08f, Opacity));
-            const FString Text = FString::Printf(TEXT("Dummy    %d / %d"), FMath::RoundToInt(Enemy.GetHealth()),
-                FMath::RoundToInt(ATrainingTarget::MaxHealth));
+            const FString Text = FString::Printf(TEXT("%s    %d / %d"), *Name, FMath::RoundToInt(Health),
+                FMath::RoundToInt(Maximum));
+            Color.A = Opacity;
             FSlateDrawElement::MakeText(Out, Layer + 2, Rect(X + 8, Y + 3, 304, 20), Text,
                 FCoreStyle::GetDefaultFontStyle("Bold", FMath::Max(8, FMath::RoundToInt(11 * Scale))),
-                ESlateDrawEffect::None, FLinearColor(1.f, 1.f, 1.f, Opacity));
-        };
-        if (Hovered && !Hovered->IsHidden() && Hovered->GetHealth() > 0.f)
-        {
-            EnemyBar(*Hovered, 1.f);
-        }
-        for (TActorIterator<ATrainingTarget> It(Controller->GetWorld()); It; ++It)
-        {
-            const float DamageTime = It->GetDamageTimeLeft();
-            if (*It != Hovered && It->GetHealth() > 0.f &&
-                (DamageTime > 0.f || (Combat.IsAttacking() && Combat.GetTarget() == *It)))
+                ESlateDrawEffect::None, Color);
+            if (Affixes && !Affixes->IsEmpty())
             {
-                EnemyBar(**It, 0.5f);
+                const FString Description = FText::Join(FText::FromString(TEXT("  ")), *Affixes).ToString();
+                FSlateDrawElement::MakeText(Out, Layer + 2, Rect(X + 8, Y + 33, 304, 16), Description,
+                    FCoreStyle::GetDefaultFontStyle("Regular", FMath::Max(8, FMath::RoundToInt(9 * Scale))),
+                    ESlateDrawEffect::None, Color);
             }
-            if (DamageTime <= 0.f) continue;
+        };
+        const auto DrawTarget = [&](const auto& Enemy, float Maximum, const FString& Name, FLinearColor Color, const TArray<FText>* Affixes)
+        {
+            const float DamageTime = Enemy.GetDamageTimeLeft();
+            if (Enemy.GetHealth() > 0.f && (&Enemy == Hovered || DamageTime > 0.f ||
+                (Combat.IsAttacking() && Combat.GetTarget() == &Enemy)))
+            {
+                EnemyBar(Enemy.GetHealth(), Maximum, Name, Color, &Enemy == Hovered ? 1.f : 0.5f, Affixes);
+            }
+            if (DamageTime <= 0.f) return;
             FVector2D Screen;
-            if (!Controller->ProjectWorldLocationToScreen(It->GetActorLocation() + FVector(0,0,120), Screen)) continue;
+            if (!Controller->ProjectWorldLocationToScreen(Enemy.GetActorLocation() + FVector(0,0,120), Screen)) return;
             const FVector2D Anchor = Geometry.AbsoluteToLocal(Geometry.LocalToAbsolute(FVector2D::ZeroVector) + Screen);
             const float X = (Anchor.X - Origin.X) / Scale - 50;
             const float Y = (Anchor.Y - Origin.Y) / Scale;
-            Label(X + 38, Y - 60 + 25 * DamageTime, *FString::Printf(TEXT("-%d"), FMath::RoundToInt(It->GetLastDamage())));
+            Label(X + 38, Y - 60 + 25 * DamageTime, *FString::Printf(TEXT("-%d"), FMath::RoundToInt(Enemy.GetLastDamage())));
+        };
+        for (int32 Pass = 0; Pass < 2; ++Pass)
+        {
+            for (TActorIterator<ATrainingKnight> It(Controller->GetWorld()); It; ++It)
+            {
+                if ((*It == Hovered) != (Pass == 0)) continue;
+                const FEnemyTier& Tier = It->GetTier();
+                DrawTarget(**It, Tier.Health, TEXT("Skeleton Knight"), Tier.Color, &It->GetAffixes());
+            }
+            for (TActorIterator<ATrainingTarget> It(Controller->GetWorld()); It; ++It)
+            {
+                if ((*It == Hovered) != (Pass == 0)) continue;
+                DrawTarget(**It, ATrainingTarget::MaxHealth, TEXT("Dummy"), FLinearColor::White, nullptr);
+            }
         }
         return Layer + 2;
     }

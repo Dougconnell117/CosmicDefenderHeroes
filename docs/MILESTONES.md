@@ -134,6 +134,8 @@ The `HeroCombat` section in `Config/DefaultGame.ini` defines the eight slots, ke
 
 - Build the plywood military-style Training Room.
 - Add three fixed encounter areas.
+- Enter from Main Base into a staging area with the return portal and passive dummy. The white knight guards the hallway into the medium room. The blue knight guards the four white beams with red halos at the entrance to the larger elite room.
+- The hallway remains passable. The laser grid blocks movement and dashes until the blue knight dies, then stays open for the rest of the encounter.
 - Implement the Skeleton Knight enemy behavior:
   - Short aggro range
   - Navigation-based pursuit
@@ -160,6 +162,18 @@ The `HeroCombat` section in `Config/DefaultGame.ini` defines the eight slots, ke
   - Affixes beneath the bar
 - Create the affix extension point without adding active affixes yet.
 - Add initial XP drops and tier-aware reward hooks.
+
+### Encounter tuning and play test
+
+The seven tier definitions live in the TrainingKnight section of DefaultGame.ini. All three knights use the same Mixamo Warrior rig, in-place run, slash, impact and death clips. Each detects Roach within 6 m with line of sight, winds up for 0.7 seconds and swings every 1.8 seconds. Retreat beyond 10 m from its home position to make it return and recover full health.
+
+| Knight | Health | Damage | XP drop |
+| --- | ---: | ---: | ---: |
+| White | 120 | 8 | 40 |
+| Blue | 240 | 12 | 60 |
+| Yellow elite | 450 | 20 | 100 |
+
+Check that the white knight stays defeated and the grid remains closed. Walk and dash into the grid to verify collision. Defeat the blue knight, cross the opening, and use Shield and timed dashes to evade the elite's swings. Each defeat creates one tier-valued XP orb. XP collection and leveling are part of Milestone 5.
 
 **Acceptance criteria:**
 

@@ -1,0 +1,121 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Character.h"
+#include "TrainingEncounter.generated.h"
+
+class APortalPlayerController;
+class UBoxComponent;
+class UStaticMeshComponent;
+class UAnimSequence;
+
+USTRUCT()
+struct FEnemyTier
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    FName Name;
+    UPROPERTY()
+    FLinearColor Color = FLinearColor::White;
+    UPROPERTY()
+    float Health = 120.f;
+    UPROPERTY()
+    float Damage = 8.f;
+    UPROPERTY()
+    int32 XP = 40;
+    UPROPERTY()
+    float Size = 1.f;
+};
+
+UCLASS()
+class ATrainingLaserGrid : public AActor
+{
+    GENERATED_BODY()
+
+public:
+    ATrainingLaserGrid();
+    void Open();
+
+private:
+    UPROPERTY()
+    TObjectPtr<UBoxComponent> Blocker;
+};
+
+UCLASS()
+class ATrainingXP : public AActor
+{
+    GENERATED_BODY()
+
+public:
+    ATrainingXP();
+    int32 Value = 0;
+    FName Tier;
+};
+
+UCLASS(Config=Game)
+class ATrainingKnight : public ACharacter
+{
+    GENERATED_BODY()
+
+public:
+    ATrainingKnight();
+    static void SpawnEncounter(APortalPlayerController* Player);
+    virtual void Tick(float DeltaSeconds) override;
+    virtual float TakeDamage(float Amount, const FDamageEvent& Event, AController* Instigator, AActor* Causer) override;
+    float GetHealth() const { return Health; }
+    const FEnemyTier& GetTier() const { return Tier; }
+    float GetLastDamage() const { return LastDamage; }
+    float GetDamageTimeLeft() const;
+    bool IsWindingUp() const { return StrikeAt > 0.f; }
+    bool IsReturning() const { return bReturning; }
+    const TArray<FText>& GetAffixes() const { return Affixes; }
+
+private:
+    void Configure(APortalPlayerController* Player, const FEnemyTier& Stats, ATrainingLaserGrid* Gate);
+    void Play(UAnimSequence* Clip, bool bLoop, float Rate = 1.f);
+    void Defeat();
+    void ReturnHome();
+    bool CanSee(const AActor* Hero) const;
+
+    UPROPERTY(Config)
+    TArray<FEnemyTier> Tiers;
+    UPROPERTY()
+    FEnemyTier Tier;
+    UPROPERTY()
+    TArray<FText> Affixes;
+    UPROPERTY()
+    TObjectPtr<UAnimSequence> Idle;
+    UPROPERTY()
+    TObjectPtr<UAnimSequence> Run;
+    UPROPERTY()
+    TObjectPtr<UAnimSequence> Slash;
+    UPROPERTY()
+    TObjectPtr<UAnimSequence> Impact;
+    UPROPERTY()
+    TObjectPtr<UAnimSequence> Death;
+    UPROPERTY()
+    TObjectPtr<UAnimSequence> Playing;
+    UPROPERTY()
+    TObjectPtr<UStaticMeshComponent> Sword;
+    UPROPERTY()
+    TObjectPtr<UStaticMeshComponent> Shield;
+    UPROPERTY()
+    TObjectPtr<USkeletalMeshComponent> Aura;
+    UPROPERTY()
+    TObjectPtr<UMaterialInterface> BlueAura;
+    UPROPERTY()
+    TObjectPtr<UMaterialInterface> YellowAura;
+    TWeakObjectPtr<APortalPlayerController> Player;
+    TWeakObjectPtr<ATrainingLaserGrid> Grid;
+    FVector Home;
+    float Health = 0.f;
+    float LastDamage = 0.f;
+    float DamageUntil = 0.f;
+    float StrikeAt = 0.f;
+    float NextSwing = 0.f;
+    float NextMove = 0.f;
+    float ReactionUntil = 0.f;
+    bool bEngaged = false;
+    bool bReturning = false;
+};

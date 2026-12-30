@@ -1,4 +1,5 @@
 #include "HeroCombat.h"
+#include "TrainingEncounter.h"
 #include "LevelPortal.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequence.h"
@@ -136,7 +137,8 @@ void UHeroCombat::Initialize(APortalPlayerController* Owner)
                 Slot.Ability = EHeroAbility::Shield;
             }
         }
-        GetWorld()->SpawnActor<ATrainingTarget>(FVector(450, 0, 303), FRotator::ZeroRotator);
+        GetWorld()->SpawnActor<ATrainingTarget>(FVector(-1820, 350, 93), FRotator::ZeroRotator);
+        ATrainingKnight::SpawnEncounter(Controller);
     }
 }
 
@@ -363,7 +365,7 @@ void UHeroCombat::ResolveHit()
             Energy = FMath::Min(MaxEnergy, Energy + EnergyPerHit);
         }
     }
-    if (!bStationary && (!Target.IsValid() || Target->IsHidden()))
+    if (!bStationary && (!Target.IsValid() || Target->IsHidden() || !Target->ActorHasTag(TEXT("Enemy"))))
     {
         CancelAttack();
     }
@@ -395,7 +397,7 @@ void UHeroCombat::Update(float DeltaTime)
         return;
     }
     DashMontage = nullptr;
-    if (!bStationary && (!Target.IsValid() || Target->IsHidden()))
+    if (!bStationary && (!Target.IsValid() || Target->IsHidden() || !Target->ActorHasTag(TEXT("Enemy"))))
     {
         CancelAttack();
         return;
