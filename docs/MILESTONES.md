@@ -114,7 +114,9 @@ Start in Training Room. The stationary practice target is the cylinder with a re
 2. Click the target once. Roach approaches to within 150 cm and lands one 10-damage hit for 10 Energy.
 3. Hold left-click for two more hits. The default Attack Speed interval is 0.6 seconds. Release to stop repeating.
 4. Press A with 30 Energy. The charged punch spends it and deals 40 damage. Three more basic hits defeat the target.
-5. Right-click toward the target. The dash covers 500 cm in 0.2 seconds, passes through the target, and stops at walls. Use all three charges in succession as each animation ends. The HUD shows the available charges. One charge returns each second until all three are ready.
+5. Right-click toward the target. The dash covers 500 cm in 0.2 seconds, passes through the target, and stops at walls. Use all three charges in succession as each animation ends. The HUD shows the available charges. One charge returns every three seconds, so an empty set takes nine seconds to refill from the first dash.
+
+Gear and talents can later increase dash recharge speed. The base value is three seconds per charge. Recharge bonuses should affect the refill rate independently of the dash animation.
 
 The `HeroCombat` section in `Config/DefaultGame.ini` defines the eight slots, keys, damage, range, Energy and timing. The HUD reads those bindings directly. The first three attacks cycle through Manny's unarmed clips. Navigation and the swept dash control movement during combat.
 

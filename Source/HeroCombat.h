@@ -110,7 +110,7 @@ private:
     UPROPERTY(Config, EditAnywhere, Category="Combat", meta=(ClampMin="1"))
     int32 MaxDashCharges = 3;
     UPROPERTY(Config, EditAnywhere, Category="Combat", meta=(ClampMin="0.01"))
-    float DashRechargeSeconds = 1.f;
+    float DashRechargeSeconds = 3.f;
 
     UPROPERTY()
     TObjectPtr<APortalPlayerController> Controller;
