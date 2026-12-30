@@ -106,7 +106,7 @@ private:
     UPROPERTY(Config, EditAnywhere, Category="Combat")
     float DashDistance = 1000.f;
     UPROPERTY(Config, EditAnywhere, Category="Combat")
-    float DashDuration = 0.2f;
+    float DashDuration = 0.45f;
     UPROPERTY(Config, EditAnywhere, Category="Combat", meta=(ClampMin="1"))
     int32 MaxDashCharges = 3;
     UPROPERTY(Config, EditAnywhere, Category="Combat", meta=(ClampMin="0.01"))
