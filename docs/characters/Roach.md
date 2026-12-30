@@ -58,6 +58,7 @@ At level 2:
 
 - **S:** damage-absorbing shield becomes available
 - The shield defaults to the third ability slot
+- Level 1 leaves S empty. Use `-RoachShieldPreview` to check the locked icon. In play, keep the shield close to Roach’s body with a smaller silhouette than the full bubble in the icon.
 - A top-center notification reads: **New power available — Press P to review.**
 
 The long-term kit will contain roughly 20 abilities, with eight assignable ability slots:

@@ -1,6 +1,7 @@
 #include "HeroCombat.h"
 #include "LevelPortal.h"
 #include "EngineUtils.h"
+#include "Engine/Texture2D.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Fonts/FontMeasure.h"
 #include "Rendering/DrawElements.h"
@@ -18,6 +19,16 @@ public:
     {
         Controller = Args._Controller;
         SetVisibility(EVisibility::HitTestInvisible);
+        const UHeroCombat& Combat = *Controller->GetCombat();
+        for (const FHeroSlot& Slot : Combat.GetSlots())
+        {
+            if (UTexture2D* Texture = Combat.GetSlotIcon(Slot))
+            {
+                FSlateBrush& Brush = Icons.Add(Texture);
+                Brush.SetResourceObject(Texture);
+                Brush.DrawAs = ESlateBrushDrawType::Image;
+            }
+        }
     }
 
     virtual FVector2D ComputeDesiredSize(float) const override
@@ -64,38 +75,21 @@ public:
             const FHeroSlot& Slot = Slots[Index];
             const FString Key = Slot.Key == EKeys::LeftMouseButton ? TEXT("LMB") :
                 Slot.Key == EKeys::RightMouseButton ? TEXT("RMB") : Slot.Key.GetDisplayName().ToString();
-            Label(X + 5, 55, *Key);
-            if (Slot.Ability == EHeroAbility::Empty) continue;
-            const auto Stroke = [&](TArray<FVector2f> Points, FLinearColor Color)
+            Label(X + 5, 61, *Key);
+            const FSlateBrush* Icon = Icons.Find(Combat.GetSlotIcon(Slot));
+            if (!Icon) continue;
+            const float Seconds = Combat.GetCooldownSeconds(Slot.Ability);
+            const bool bDim = Seconds > 0.f || !Combat.HasResources(Slot.Ability) || Slot.Ability == EHeroAbility::Empty;
+            FSlateDrawElement::MakeBox(Out, Layer + 1, Rect(X + 7, 19, 42, 42), Icon,
+                ESlateDrawEffect::None, FLinearColor(1.f, 1.f, 1.f, bDim ? 0.6f : 1.f));
+            if (Seconds > 0.f)
             {
-                FSlateDrawElement::MakeLines(Out, Layer + 1, Rect(X + 10, 21, 36, 24),
-                    MoveTemp(Points), ESlateDrawEffect::None, Color, true, 2.f * Scale);
-            };
-            const FLinearColor Gold(1.f, 0.5f, 0.08f);
-            if (Slot.Ability == EHeroAbility::Dash)
-            {
-                const FLinearColor Blue(0.1f, 0.8f, 1.f);
-                Stroke({{12,2},{23,12},{12,22}}, Blue);
-                Stroke({{22,2},{33,12},{22,22}}, Blue);
-                Stroke({{2,8},{12,8}}, Blue);
-                Stroke({{5,16},{12,16}}, Blue);
-            }
-            else
-            {
-                const bool bPower = Slot.Ability == EHeroAbility::PowerPunch;
-                const FLinearColor Ink = bPower ? Gold : FLinearColor::White;
-                Stroke({{9,22},{9,17},{5,12},{5,6},{8,3},{21,3},{24,6},{24,13},
-                    {20,18},{20,22},{9,22}}, Ink);
-                Stroke({{9,17},{20,17}}, Ink);
-                Stroke({{5,10},{14,10},{16,13},{11,13}}, Ink);
-                Stroke({{11,3},{11,10}}, Ink);
-                Stroke({{17,3},{17,9}}, Ink);
-                if (bPower)
-                {
-                    Stroke({{27,7},{32,2}}, Gold);
-                    Stroke({{28,11},{35,11}}, Gold);
-                    Stroke({{27,15},{32,20}}, Gold);
-                }
+                const FString Countdown = FString::Printf(TEXT("%.1f"), FMath::CeilToFloat(Seconds * 10.f) / 10.f);
+                const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Bold", FMath::Max(9, FMath::RoundToInt(15 * Scale)));
+                const FVector2D Extent = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Countdown, Font);
+                FSlateDrawElement::MakeText(Out, Layer + 2,
+                    Rect(X + 28 - Extent.X / (2 * Scale), 40 - Extent.Y / (2 * Scale), Extent.X / Scale, Extent.Y / Scale),
+                    Countdown, Font, ESlateDrawEffect::None, FLinearColor::White);
             }
             if (Slot.Ability == EHeroAbility::Dash)
             {
@@ -105,13 +99,8 @@ public:
                 {
                     const FLinearColor Color = Charge < Combat.GetDashCharges()
                         ? FLinearColor(0.1f, 0.8f, 1.f) : FLinearColor(0.19f, 0.23f, 0.3f);
-                    Box(X + 5 + Charge * Width, 45, Width - 2, 5, Color);
+                    Box(X + 5 + Charge * Width, 57, Width - 2, 3, Color);
                 }
-            }
-            const float Cooldown = Combat.GetCooldownFraction(Slot.Ability);
-            if (Cooldown > 0.f)
-            {
-                Box(X, 18, 56, 60 * Cooldown, FLinearColor(0.18f, 0.32f, 0.5f, 0.75f));
             }
         }
         Box(632, 18, 128, 60, Panel);
@@ -214,6 +203,7 @@ public:
     }
 
 private:
+    TMap<UTexture2D*, FSlateBrush> Icons;
     TWeakObjectPtr<APortalPlayerController> Controller;
 };
 

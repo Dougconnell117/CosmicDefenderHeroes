@@ -6,6 +6,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -85,6 +86,28 @@ UHeroCombat::UHeroCombat()
     Attacks = {First.Object, Second.Object, Third.Object};
     PunchClip = Charged.Object;
     DashClip = DashAnimation.Object;
+    static ConstructorHelpers::FObjectFinder<UTexture2D> BasicArt(TEXT("/Game/Characters/Roach/Icons/T_BasicPunch"));
+    static ConstructorHelpers::FObjectFinder<UTexture2D> PunchArt(TEXT("/Game/Characters/Roach/Icons/T_PowerPunch"));
+    static ConstructorHelpers::FObjectFinder<UTexture2D> ShieldArt(TEXT("/Game/Characters/Roach/Icons/T_Shield"));
+    static ConstructorHelpers::FObjectFinder<UTexture2D> DashArt(TEXT("/Game/Characters/Roach/Icons/T_Dash"));
+    BasicIcon = BasicArt.Object;
+    PunchIcon = PunchArt.Object;
+    ShieldIcon = ShieldArt.Object;
+    DashIcon = DashArt.Object;
+}
+
+UTexture2D* UHeroCombat::GetSlotIcon(const FHeroSlot& Slot) const
+{
+    switch (Slot.Ability)
+    {
+        case EHeroAbility::Basic: return BasicIcon;
+        case EHeroAbility::PowerPunch: return PunchIcon;
+        case EHeroAbility::Dash: return DashIcon;
+        case EHeroAbility::Empty:
+            return Slot.Key == EKeys::S && FParse::Param(FCommandLine::Get(), TEXT("RoachShieldPreview"))
+                ? ShieldIcon.Get() : nullptr;
+    }
+    return nullptr;
 }
 
 void UHeroCombat::Initialize(APortalPlayerController* Owner)
@@ -390,14 +413,14 @@ void UHeroCombat::UpdateDash(float DeltaTime)
     DashRemaining = bBlocked ? 0.f : DashRemaining - Step;
 }
 
-float UHeroCombat::GetCooldownFraction(EHeroAbility Ability) const
+float UHeroCombat::GetCooldownSeconds(EHeroAbility Ability) const
 {
     const float Now = GetWorld()->TimeSeconds;
     if (Ability == EHeroAbility::Dash)
     {
-        return DashCharges == 0 ? FMath::Clamp((NextDashRecharge - Now) / DashRechargeSeconds, 0.f, 1.f) : 0.f;
+        return DashCharges == 0 ? FMath::Max(0.f, NextDashRecharge - Now) : 0.f;
     }
-    return Ability == LastAttack ? FMath::Clamp((NextAttack - Now) / AttackInterval, 0.f, 1.f) : 0.f;
+    return Ability == LastAttack ? FMath::Max(0.f, NextAttack - Now) : 0.f;
 }
 
 float UHeroCombat::GetWaveProgress() const

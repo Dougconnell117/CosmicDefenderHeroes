@@ -10,6 +10,7 @@ class APortalPlayerController;
 class UAnimMontage;
 class UAnimSequence;
 class UStaticMeshComponent;
+class UTexture2D;
 
 UENUM()
 enum class EHeroAbility : uint8
@@ -77,7 +78,8 @@ public:
     {
         return Swing != EHeroAbility::Empty || Queued != EHeroAbility::Empty || bBasicHeld || bPunchHeld;
     }
-    float GetCooldownFraction(EHeroAbility Ability) const;
+    float GetCooldownSeconds(EHeroAbility Ability) const;
+    bool HasResources(EHeroAbility Ability) const { return Ability != EHeroAbility::PowerPunch || Energy >= PunchCost; }
     float GetEnergy() const { return Energy; }
     float GetHealth() const { return Health; }
     float GetWaveProgress() const;
@@ -90,6 +92,7 @@ public:
     int32 GetDashCharges() const { return DashCharges; }
     int32 GetMaxDashCharges() const { return MaxDashCharges; }
     const TArray<FHeroSlot>& GetSlots() const { return Slots; }
+    UTexture2D* GetSlotIcon(const FHeroSlot& Slot) const;
     static constexpr float MaxEnergy = 500.f;
     static constexpr float MaxHealth = 100.f;
 
@@ -139,6 +142,14 @@ private:
     TObjectPtr<UAnimSequence> DashClip;
     UPROPERTY()
     TObjectPtr<UAnimMontage> DashMontage;
+    UPROPERTY()
+    TObjectPtr<UTexture2D> BasicIcon;
+    UPROPERTY()
+    TObjectPtr<UTexture2D> PunchIcon;
+    UPROPERTY()
+    TObjectPtr<UTexture2D> ShieldIcon;
+    UPROPERTY()
+    TObjectPtr<UTexture2D> DashIcon;
     TWeakObjectPtr<AActor> Target;
     EHeroAbility Queued = EHeroAbility::Empty;
     EHeroAbility Swing = EHeroAbility::Empty;
