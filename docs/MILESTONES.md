@@ -113,7 +113,7 @@ Start in Training Room. The stationary practice target is the cylinder with a re
 1. Press A with zero Energy. The Energy ring flashes and the target takes no damage.
 2. Click the target once. Roach approaches to within 150 cm and lands one hit for 10–20 damage and 22 Energy. Energy caps at 500.
 3. Hold left-click for two more hits. The default Attack Speed interval is 0.6 seconds. Release to stop repeating.
-4. Press A with at least 30 Energy. Each Power Punch spends 30 Energy and deals 15–30 damage.
+4. Press A with at least 30 Energy. Each Power Punch spends 30 Energy and sends a short brown shockwave 180 cm forward in a 60° cone. Each enemy in the cone takes 15–30 damage once unless a wall blocks the hit.
 5. Right-click toward the target. The dash covers 1,000 cm in 0.45 seconds, passes through the target, and stops at walls. Use all three charges in succession as each animation ends. The HUD shows the available charges. One charge returns every three seconds, so an empty set takes nine seconds to refill from the first dash.
 
 Gear and talents can later increase dash recharge speed. The base value is three seconds per charge. Recharge bonuses should affect the refill rate independently of the dash animation.

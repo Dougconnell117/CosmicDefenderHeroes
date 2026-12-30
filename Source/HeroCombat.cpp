@@ -6,6 +6,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -39,6 +40,8 @@ float ATrainingTarget::TakeDamage(float Amount, const FDamageEvent& Event, ACont
     }
     const float Applied = FMath::Min(Amount, Health);
     Health -= Applied;
+    LastDamage = Applied;
+    DamageUntil = GetWorld()->TimeSeconds + 0.5f;
     if (Health == 0.f)
     {
         SetActorHiddenInGame(true);
@@ -232,28 +235,47 @@ void UHeroCombat::ResolveHit()
 {
     const EHeroAbility Attack = Swing;
     Swing = EHeroAbility::Empty;
-    if (!InRange() || Target->IsHidden())
-    {
-        return;
-    }
-    FHitResult Hit;
+    APawn* Pawn = Controller->GetPawn();
+    const FVector Origin = Pawn->GetActorLocation();
     FCollisionQueryParams Query;
-    Query.AddIgnoredActor(Controller->GetPawn());
-    if (GetWorld()->LineTraceSingleByChannel(Hit, Controller->GetPawn()->GetActorLocation(),
-        Target->GetActorLocation(), ECC_Visibility, Query) && Hit.GetActor() != Target.Get())
-    {
-        return;
-    }
+    Query.AddIgnoredActor(Pawn);
     const bool bBasic = Attack == EHeroAbility::Basic;
-    const int32 Roll = bBasic ? FMath::RandRange(BasicDamageMin, BasicDamageMax)
-                              : FMath::RandRange(PunchDamageMin, PunchDamageMax);
-    const float Damage = UGameplayStatics::ApplyDamage(Target.Get(), Roll,
-        Controller, Controller->GetPawn(), nullptr);
-    if (Damage > 0.f)
+    TSet<AActor*> Enemies;
+    if (bBasic)
     {
-        LastDamage = Damage;
-        DamageUntil = GetWorld()->TimeSeconds + 0.5f;
-        if (bBasic)
+        if (InRange()) Enemies.Add(Target.Get());
+    }
+    else
+    {
+        WaveOrigin = Origin;
+        WaveDirection = Pawn->GetActorForwardVector().GetSafeNormal2D();
+        WaveEnd = GetWorld()->TimeSeconds + WaveDuration;
+        TArray<FOverlapResult> Overlaps;
+        GetWorld()->OverlapMultiByChannel(Overlaps, Origin, FQuat::Identity, ECC_Visibility,
+            FCollisionShape::MakeSphere(WaveRange), Query);
+        const float MinDot = FMath::Cos(FMath::DegreesToRadians(WaveHalfAngle));
+        for (const FOverlapResult& Overlap : Overlaps)
+        {
+            AActor* Enemy = Overlap.GetActor();
+            if (!IsValid(Enemy) || !Enemy->ActorHasTag(TEXT("Enemy"))) continue;
+            const FVector Offset = Enemy->GetActorLocation() - Origin;
+            if (Offset.SizeSquared() <= FMath::Square(WaveRange) &&
+                FVector::DotProduct(Offset.GetSafeNormal2D(), WaveDirection) >= MinDot)
+            {
+                Enemies.Add(Enemy);
+            }
+        }
+    }
+    for (AActor* Enemy : Enemies)
+    {
+        if (!IsValid(Enemy) || Enemy->IsHidden()) continue;
+        FHitResult Hit;
+        if (GetWorld()->LineTraceSingleByChannel(Hit, Origin, Enemy->GetActorLocation(), ECC_Visibility, Query)
+            && Hit.GetActor() != Enemy && (!Hit.GetActor() || !Hit.GetActor()->ActorHasTag(TEXT("Enemy")))) continue;
+        const int32 Roll = bBasic ? FMath::RandRange(BasicDamageMin, BasicDamageMax)
+                                  : FMath::RandRange(PunchDamageMin, PunchDamageMax);
+        const float Damage = UGameplayStatics::ApplyDamage(Enemy, Roll, Controller, Pawn, nullptr);
+        if (bBasic && Damage > 0.f)
         {
             Energy = FMath::Min(MaxEnergy, Energy + EnergyPerHit);
         }
@@ -378,7 +400,12 @@ float UHeroCombat::GetCooldownFraction(EHeroAbility Ability) const
     return Ability == LastAttack ? FMath::Clamp((NextAttack - Now) / AttackInterval, 0.f, 1.f) : 0.f;
 }
 
-float UHeroCombat::GetDamageTimeLeft() const
+float UHeroCombat::GetWaveProgress() const
+{
+    return FMath::Clamp(1.f - (WaveEnd - GetWorld()->TimeSeconds) / WaveDuration, 0.f, 1.f);
+}
+
+float ATrainingTarget::GetDamageTimeLeft() const
 {
     return FMath::Max(0.f, DamageUntil - GetWorld()->TimeSeconds);
 }

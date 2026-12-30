@@ -132,6 +132,36 @@ public:
             FSlateDrawElement::MakeLines(Out, Layer + 2, Rect(704,25,46,46), MoveTemp(Ring),
                 ESlateDrawEffect::None, FLinearColor(0.05f, 0.65f, 1.f), true, 5 * Scale);
         }
+        const float Progress = Combat.GetWaveProgress();
+        if (Progress < 1.f)
+        {
+            const float Fade = 1.f - Progress;
+            const FVector Center = Combat.GetWaveOrigin() + FVector(0, 0, 25);
+            for (int32 Arc = 0; Arc < 3; ++Arc)
+            {
+                const float Radius = UHeroCombat::WaveRange * (0.28f + 0.18f * Arc + 0.36f * Progress);
+                TArray<FVector2f> Points;
+                for (int32 Index = 0; Index <= 24; ++Index)
+                {
+                    const float Angle = UHeroCombat::WaveHalfAngle * (Index / 12.f - 1.f);
+                    const FVector Point = Center + Combat.GetWaveDirection().RotateAngleAxis(Angle, FVector::UpVector) * Radius;
+                    FVector2D Screen;
+                    if (Controller->ProjectWorldLocationToScreen(Point, Screen))
+                    {
+                        Points.Add(FVector2f(Geometry.AbsoluteToLocal(Geometry.LocalToAbsolute(FVector2D::ZeroVector) + Screen)));
+                    }
+                }
+                if (Points.Num() < 2) continue;
+                // Layer translucent strokes to soften the edges of the thin brown arc.
+                for (int32 Pass = 0; Pass < 3; ++Pass)
+                {
+                    const float Alpha = Pass == 2 ? 0.85f : 0.14f;
+                    FSlateDrawElement::MakeLines(Out, Layer, Geometry.ToPaintGeometry(), Points,
+                        ESlateDrawEffect::None, FLinearColor(0.29f, 0.105f, 0.035f, Alpha * Fade),
+                        true, (7.f - Pass * 2.5f) * Scale);
+                }
+            }
+        }
         for (TActorIterator<ATrainingTarget> It(Controller->GetWorld()); It; ++It)
         {
             FVector2D Screen;
@@ -145,9 +175,9 @@ public:
                 Box(X + 2, Y + 2, 96 * It->GetHealth() / ATrainingTarget::MaxHealth, 6, FLinearColor::Red);
                 Label(X + 4, Y - 20, *FString::Printf(TEXT("Dummy  %d"), FMath::RoundToInt(It->GetHealth())));
             }
-            if (Combat.GetDamageTimeLeft() > 0.f)
+            if (It->GetDamageTimeLeft() > 0.f)
             {
-                Label(X + 38, Y - 60 + 25 * Combat.GetDamageTimeLeft(), *FString::Printf(TEXT("-%d"), FMath::RoundToInt(Combat.GetLastDamage())));
+                Label(X + 38, Y - 60 + 25 * It->GetDamageTimeLeft(), *FString::Printf(TEXT("-%d"), FMath::RoundToInt(It->GetLastDamage())));
             }
         }
         return Layer + 2;

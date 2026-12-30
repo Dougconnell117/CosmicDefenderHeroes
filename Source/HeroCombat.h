@@ -39,6 +39,8 @@ public:
     virtual float TakeDamage(float Amount, const FDamageEvent& Event, AController* Instigator, AActor* Causer) override;
     virtual void Tick(float DeltaSeconds) override;
     float GetHealth() const { return Health; }
+    float GetLastDamage() const { return LastDamage; }
+    float GetDamageTimeLeft() const;
     static constexpr float MaxHealth = 10000.f;
 
 private:
@@ -48,6 +50,8 @@ private:
     TObjectPtr<UStaticMeshComponent> Visual;
     float Health = MaxHealth;
     float HitTime = 0.f;
+    float LastDamage = 0.f;
+    float DamageUntil = 0.f;
     FTimerHandle ResetTimer;
 };
 
@@ -72,8 +76,11 @@ public:
     float GetCooldownFraction(EHeroAbility Ability) const;
     float GetEnergy() const { return Energy; }
     float GetHealth() const { return Health; }
-    float GetLastDamage() const { return LastDamage; }
-    float GetDamageTimeLeft() const;
+    float GetWaveProgress() const;
+    FVector GetWaveOrigin() const { return WaveOrigin; }
+    FVector GetWaveDirection() const { return WaveDirection; }
+    static constexpr float WaveRange = 180.f;
+    static constexpr float WaveHalfAngle = 30.f;
     bool IsEnergyFlashing() const;
     bool IsDashing() const;
     int32 GetDashCharges() const { return DashCharges; }
@@ -142,8 +149,10 @@ private:
     float NextDashRecharge = 0.f;
     float DashRemaining = 0.f;
     float FlashUntil = 0.f;
-    float DamageUntil = 0.f;
-    float LastDamage = 0.f;
+    FVector WaveOrigin = FVector::ZeroVector;
+    FVector WaveDirection = FVector::ForwardVector;
+    float WaveEnd = 0.f;
+    static constexpr float WaveDuration = 0.28f;
     int32 ComboIndex = 0;
     bool bBasicHeld = false;
     bool bPunchHeld = false;
