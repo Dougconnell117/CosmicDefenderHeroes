@@ -224,7 +224,9 @@ void UHeroCombat::ResolveHit()
         return;
     }
     const bool bBasic = Attack == EHeroAbility::Basic;
-    const float Damage = UGameplayStatics::ApplyDamage(Target.Get(), bBasic ? BasicDamage : PunchDamage,
+    const int32 Roll = bBasic ? FMath::RandRange(BasicDamageMin, BasicDamageMax)
+                              : FMath::RandRange(PunchDamageMin, PunchDamageMax);
+    const float Damage = UGameplayStatics::ApplyDamage(Target.Get(), Roll,
         Controller, Controller->GetPawn(), nullptr);
     if (Damage > 0.f)
     {

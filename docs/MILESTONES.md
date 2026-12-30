@@ -108,12 +108,12 @@ For targeting, use an actor tagged `Enemy` that blocks Visibility. Clicking it s
 
 ### Combat play test
 
-Start in Training Room. The stationary practice target is the cylinder with a red health bar. It starts at 100 health and resets three seconds after defeat.
+Start in Training Room. The stationary practice target is the cylinder with a red health bar. It starts at 10,000 health and resets three seconds after defeat.
 
 1. Press A with zero Energy. The Energy ring flashes and the target takes no damage.
-2. Click the target once. Roach approaches to within 150 cm and lands one 10-damage hit for 10 Energy.
+2. Click the target once. Roach approaches to within 150 cm and lands one hit for 10–20 damage and 22 Energy. Energy caps at 500.
 3. Hold left-click for two more hits. The default Attack Speed interval is 0.6 seconds. Release to stop repeating.
-4. Press A with 30 Energy. The charged punch spends it and deals 40 damage. Three more basic hits defeat the target.
+4. Press A with at least 30 Energy. Each Power Punch spends 30 Energy and deals 15–30 damage.
 5. Right-click toward the target. The dash covers 1,000 cm in 0.45 seconds, passes through the target, and stops at walls. Use all three charges in succession as each animation ends. The HUD shows the available charges. One charge returns every three seconds, so an empty set takes nine seconds to refill from the first dash.
 
 Gear and talents can later increase dash recharge speed. The base value is three seconds per charge. Recharge bonuses should affect the refill rate independently of the dash animation.

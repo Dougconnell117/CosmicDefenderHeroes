@@ -39,7 +39,7 @@ public:
     virtual float TakeDamage(float Amount, const FDamageEvent& Event, AController* Instigator, AActor* Causer) override;
     virtual void Tick(float DeltaSeconds) override;
     float GetHealth() const { return Health; }
-    static constexpr float MaxHealth = 100.f;
+    static constexpr float MaxHealth = 10000.f;
 
 private:
     void ResetTarget();
@@ -77,7 +77,7 @@ public:
     int32 GetDashCharges() const { return DashCharges; }
     int32 GetMaxDashCharges() const { return MaxDashCharges; }
     const TArray<FHeroSlot>& GetSlots() const { return Slots; }
-    static constexpr float MaxEnergy = 100.f;
+    static constexpr float MaxEnergy = 500.f;
     static constexpr float MaxHealth = 100.f;
 
 private:
@@ -96,13 +96,17 @@ private:
     UPROPERTY(Config, EditAnywhere, Category="Combat")
     float AttackRange = 150.f;
     UPROPERTY(Config, EditAnywhere, Category="Combat")
-    float BasicDamage = 10.f;
+    int32 BasicDamageMin = 10;
     UPROPERTY(Config, EditAnywhere, Category="Combat")
-    float EnergyPerHit = 10.f;
+    int32 BasicDamageMax = 20;
+    UPROPERTY(Config, EditAnywhere, Category="Combat")
+    float EnergyPerHit = 22.f;
     UPROPERTY(Config, EditAnywhere, Category="Combat")
     float PunchCost = 30.f;
     UPROPERTY(Config, EditAnywhere, Category="Combat")
-    float PunchDamage = 40.f;
+    int32 PunchDamageMin = 15;
+    UPROPERTY(Config, EditAnywhere, Category="Combat")
+    int32 PunchDamageMax = 30;
     UPROPERTY(Config, EditAnywhere, Category="Combat")
     float DashDistance = 1000.f;
     UPROPERTY(Config, EditAnywhere, Category="Combat")
