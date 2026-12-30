@@ -62,6 +62,9 @@ At level 2:
 - The shield defaults to the third ability slot
 - Level 1 leaves S empty outside TrainingRoom, where the shield is available for testing. The shield fits close to Roach’s body.
 - Shield lasts five seconds and starts a twelve-second cooldown on cast. Its capacity is 30% of max health. A hit that breaks the shield is fully absorbed. Subsequent hits damage health, including poison.
+- The translucent, egg-shaped shield refracts light and flashes warm gold on cast. Over half a second it fades to a faint, slowly pulsing rim.
+- A separate gold bar shows remaining shield capacity above the reserved XP strip and action bar. The red health ring stays visible.
+- The lower XP bar divides the level into ten segments. The thin blue bar above it shows progress through the current segment. Health and energy show current and maximum values inside their rings.
 - A top-center notification reads: **New power available — Press P to review.**
 
 The long-term kit will contain roughly 20 abilities, with eight assignable ability slots:

@@ -7,6 +7,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -93,6 +94,10 @@ UHeroCombat::UHeroCombat()
     BasicIcon = BasicArt.Object;
     PunchIcon = PunchArt.Object;
     ShieldIcon = ShieldArt.Object;
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> ShieldSurface(TEXT("/Game/Characters/Roach/M_RoachShield"));
+    ShieldMesh = Sphere.Object;
+    ShieldMaterial = ShieldSurface.Object;
     DashIcon = DashArt.Object;
 }
 
@@ -112,6 +117,11 @@ UTexture2D* UHeroCombat::GetSlotIcon(const FHeroSlot& Slot) const
 void UHeroCombat::Initialize(APortalPlayerController* Owner)
 {
     Controller = Owner;
+    if (ShieldMaterial)
+    {
+        ShieldMaterial->CacheShaders();
+        ShieldGlow = UMaterialInstanceDynamic::Create(ShieldMaterial, this);
+    }
     MaxDashCharges = FMath::Max(1, MaxDashCharges);
     DashRechargeSeconds = FMath::Max(0.01f, DashRechargeSeconds);
     DashCharges = MaxDashCharges;
@@ -149,6 +159,27 @@ void UHeroCombat::ActivateShield()
     ShieldPoints = ShieldCapacity;
     ShieldExpires = Now + ShieldDuration;
     ShieldReady = Now + ShieldCooldown;
+    if (!ShieldShell && ShieldMesh && ShieldGlow)
+    {
+        ACharacter* Hero = Controller->GetCharacter();
+        ShieldShell = NewObject<UStaticMeshComponent>(Hero);
+        ShieldShell->SetupAttachment(Hero->GetRootComponent());
+        ShieldShell->SetStaticMesh(ShieldMesh);
+        ShieldShell->SetCollisionProfileName(TEXT("NoCollision"));
+        ShieldShell->SetCollisionResponseToAllChannels(ECR_Ignore);
+        ShieldShell->SetGenerateOverlapEvents(false);
+        ShieldShell->SetCanEverAffectNavigation(false);
+        ShieldShell->SetCastShadow(false);
+        ShieldShell->SetRelativeLocation(FVector(0, 0, 8));
+        ShieldShell->SetRelativeScale3D(FVector(1.65, 1.55, 2.3));
+        ShieldShell->SetMaterial(0, ShieldGlow);
+        ShieldShell->RegisterComponent();
+    }
+    if (ShieldShell && ShieldGlow)
+    {
+        ShieldGlow->SetScalarParameterValue(TEXT("Glow"), 1.f);
+        ShieldShell->SetVisibility(true);
+    }
 }
 
 float UHeroCombat::GetShieldPoints() const
@@ -164,6 +195,7 @@ void UHeroCombat::OnHeroDamaged(AActor*, float Damage, const UDamageType* Type, 
         const bool bPoison = Type && Type->IsA<URoachPoisonDamage>();
         // The breaking hit is fully absorbed. Only later hits can reach health.
         ShieldPoints = FMath::Max(0.f, ShieldPoints - Damage * (bPoison ? 0.5f : 1.f));
+        if (ShieldPoints == 0.f && ShieldShell) ShieldShell->SetVisibility(false);
         return;
     }
     Health = FMath::Clamp(Health - Damage, 0.f, MaxHealth);
@@ -340,6 +372,18 @@ void UHeroCombat::ResolveHit()
 void UHeroCombat::Update(float DeltaTime)
 {
     const float Now = GetWorld()->TimeSeconds;
+    if (ShieldShell && ShieldGlow && ShieldShell->IsVisible())
+    {
+        if (GetShieldPoints() <= 0.f)
+        {
+            ShieldShell->SetVisibility(false);
+        }
+        else
+        {
+            const float Age = Now - (ShieldExpires - ShieldDuration);
+            ShieldGlow->SetScalarParameterValue(TEXT("Glow"), 1.f - 0.75f * FMath::SmoothStep(0.f, 0.5f, Age));
+        }
+    }
     while (DashCharges < MaxDashCharges && Now >= NextDashRecharge)
     {
         ++DashCharges;

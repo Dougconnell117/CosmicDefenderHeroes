@@ -12,6 +12,9 @@ class UAnimMontage;
 class UAnimSequence;
 class UStaticMeshComponent;
 class UTexture2D;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
+class UStaticMesh;
 
 UENUM()
 enum class EHeroAbility : uint8
@@ -90,6 +93,7 @@ public:
     float GetCooldownSeconds(EHeroAbility Ability) const;
     bool HasResources(EHeroAbility Ability) const { return Ability != EHeroAbility::PowerPunch || Energy >= PunchCost; }
     float GetEnergy() const { return Energy; }
+    float GetLevelProgress() const { return LevelProgress; }
     float GetHealth() const { return Health; }
     float GetWaveProgress() const;
     FVector GetWaveOrigin() const { return WaveOrigin; }
@@ -163,6 +167,14 @@ private:
     UPROPERTY()
     TObjectPtr<UTexture2D> ShieldIcon;
     UPROPERTY()
+    TObjectPtr<UStaticMesh> ShieldMesh;
+    UPROPERTY()
+    TObjectPtr<UMaterialInterface> ShieldMaterial;
+    UPROPERTY()
+    TObjectPtr<UStaticMeshComponent> ShieldShell;
+    UPROPERTY()
+    TObjectPtr<UMaterialInstanceDynamic> ShieldGlow;
+    UPROPERTY()
     TObjectPtr<UTexture2D> DashIcon;
     TWeakObjectPtr<AActor> Target;
     EHeroAbility Queued = EHeroAbility::Empty;
@@ -170,6 +182,7 @@ private:
     FVector DashDirection = FVector::ZeroVector;
     FVector AimPoint = FVector::ZeroVector;
     float Energy = 0.f;
+    float LevelProgress = 0.f;
     float Health = MaxHealth;
     float NextAttack = 0.f;
     float HitAt = 0.f;

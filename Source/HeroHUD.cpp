@@ -1,9 +1,10 @@
 #include "HeroCombat.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "LevelPortal.h"
 #include "EngineUtils.h"
 #include "Engine/Texture2D.h"
-#include "Camera/PlayerCameraManager.h"
-#include "GameFramework/Pawn.h"
+
+
 #include "Framework/Application/SlateApplication.h"
 #include "Fonts/FontMeasure.h"
 #include "Rendering/DrawElements.h"
@@ -35,7 +36,7 @@ public:
 
     virtual FVector2D ComputeDesiredSize(float) const override
     {
-        return FVector2D(760, 100);
+        return FVector2D(760, 130);
     }
 
     virtual int32 OnPaint(const FPaintArgs&, const FGeometry& Geometry, const FSlateRect&,
@@ -47,8 +48,8 @@ public:
         }
         const UHeroCombat& Combat = *Controller->GetCombat();
         const FVector2D Size = Geometry.GetLocalSize();
-        const float Scale = FMath::Min(1.0, Size.X / 800.0);
-        const FVector2D Origin(Size.X / 2 - 380 * Scale, Size.Y - 100 * Scale);
+        const float Scale = FMath::Min(1.25, Size.X / 800.0);
+        const FVector2D Origin(Size.X / 2 - 380 * Scale, Size.Y - 118 * Scale);
         const auto Rect = [&](float X, float Y, float W, float H)
         {
             return Geometry.ToPaintGeometry(FVector2f(W * Scale, H * Scale),
@@ -66,8 +67,6 @@ public:
                 ESlateDrawEffect::None, FLinearColor::White);
         };
         const FLinearColor Panel(0.015f, 0.025f, 0.04f, 0.92f);
-        Box(0, 18, 128, 60, Panel);
-        Label(66, 39, TEXT("Health"));
         const TArray<FHeroSlot>& Slots = Combat.GetSlots();
         for (int32 Index = 0; Index < 8; ++Index)
         {
@@ -105,61 +104,56 @@ public:
                 }
             }
         }
-        Box(632, 18, 128, 60, Panel);
-        Label(644, 39, TEXT("Energy"));
+        const float Level = FMath::Clamp(Combat.GetLevelProgress(), 0.f, 1.f);
+        const float Tenth = Level >= 1.f ? 1.f : FMath::Frac(Level * 10.f);
+        Box(140, -4, 476, 6, Panel);
+        Box(141, -3, 474 * Tenth, 4, FLinearColor(0.08f, 0.65f, 1.f));
+        for (int32 Index = 0; Index < 10; ++Index)
+        {
+            const float X = 140 + Index * 48;
+            Box(X, 5, 44, 10, Panel);
+            const float Fill = FMath::Clamp(Level * 10.f - Index, 0.f, 1.f);
+            Box(X + 1, 6, 42 * Fill, 8, FLinearColor(0.05f, 0.35f, 0.8f));
+        }
         TArray<FVector2f> Ring;
         for (int32 Index = 0; Index <= 64; ++Index)
         {
             const float Angle = Index * 2 * PI / 64 - PI / 2;
-            Ring.Add(FVector2f(23 + 20 * FMath::Cos(Angle), 23 + 20 * FMath::Sin(Angle)) * Scale);
+            Ring.Add(FVector2f(60 + 50 * FMath::Cos(Angle), 60 + 50 * FMath::Sin(Angle)) * Scale);
         }
         const auto DrawRing = [&](float X, float Value, float Maximum, FLinearColor Color, bool bFlash)
         {
-            const FString Text = FString::FromInt(FMath::RoundToInt(Value));
-            const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Bold", FMath::Max(8, FMath::RoundToInt(11 * Scale)));
-            const FVector2D Extent = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text, Font);
-            FSlateDrawElement::MakeText(Out, Layer + 2,
-                Rect(X + 23 - Extent.X / (2 * Scale), 48 - Extent.Y / (2 * Scale), Extent.X / Scale, Extent.Y / Scale),
-                Text, Font, ESlateDrawEffect::None, FLinearColor::White);
+            const auto Number = [&](float Amount, float Y, float Size, FLinearColor Tint)
+            {
+                const FString Text = FString::FromInt(FMath::RoundToInt(Amount));
+                const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Bold", FMath::Max(9, FMath::RoundToInt(Size * Scale)));
+                const FVector2D Extent = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text, Font);
+                FSlateDrawElement::MakeText(Out, Layer + 2,
+                    Rect(X + 60 - Extent.X / (2 * Scale), Y - Extent.Y / (2 * Scale), Extent.X / Scale, Extent.Y / Scale),
+                    Text, Font, ESlateDrawEffect::None, Tint);
+            };
+            Number(Value, 32, 24, FLinearColor::White);
+            Number(Maximum, 61, 13, FLinearColor(0.65f, 0.7f, 0.8f));
             const float Fill = bFlash ? 1.f : Value / Maximum;
-            FSlateDrawElement::MakeLines(Out, Layer + 1, Rect(X,25,46,46), Ring,
-                ESlateDrawEffect::None, FLinearColor(0.12f, 0.16f, 0.2f), true, 5 * Scale);
+            static const FSlateRoundedBoxBrush Dial(FLinearColor::White);
+            FSlateDrawElement::MakeBox(Out, Layer, Rect(X,-16,120,120), &Dial,
+                ESlateDrawEffect::None, Panel);
+            FSlateDrawElement::MakeLines(Out, Layer + 1, Rect(X,-16,120,120), Ring,
+                ESlateDrawEffect::None, FLinearColor(0.12f, 0.16f, 0.2f), true, 12 * Scale);
             const int32 Segments = FMath::RoundToInt(64 * FMath::Clamp(Fill, 0.f, 1.f));
             if (Segments == 0) return;
             TArray<FVector2f> Arc(Ring.GetData(), Segments + 1);
-            FSlateDrawElement::MakeLines(Out, Layer + 2, Rect(X,25,46,46), MoveTemp(Arc),
-                ESlateDrawEffect::None, Color, true, 5 * Scale);
+            FSlateDrawElement::MakeLines(Out, Layer + 2, Rect(X,-16,120,120), MoveTemp(Arc),
+                ESlateDrawEffect::None, Color, true, 12 * Scale);
         };
-        DrawRing(10, Combat.GetHealth(), UHeroCombat::MaxHealth, FLinearColor(0.85f, 0.06f, 0.08f), false);
-        DrawRing(704, Combat.GetEnergy(), UHeroCombat::MaxEnergy,
+        DrawRing(0, Combat.GetHealth(), UHeroCombat::MaxHealth, FLinearColor(0.85f, 0.06f, 0.08f), false);
+        DrawRing(640, Combat.GetEnergy(), UHeroCombat::MaxEnergy,
             Combat.IsEnergyFlashing() ? FLinearColor::Red : FLinearColor(0.05f, 0.65f, 1.f), Combat.IsEnergyFlashing());
         const float Shield = Combat.GetShieldPoints();
         if (Shield > 0.f)
         {
-            const FVector Center = Controller->GetPawn()->GetActorLocation();
-            FVector2D Screen, Edge;
-            if (Controller->ProjectWorldLocationToScreen(Center, Screen) &&
-                Controller->ProjectWorldLocationToScreen(Center + Controller->PlayerCameraManager->GetCameraRotation().Quaternion().GetRightVector() * 110.f, Edge))
-            {
-                const FVector2D Position = Geometry.AbsoluteToLocal(Geometry.LocalToAbsolute(FVector2D::ZeroVector) + Screen);
-                const float Radius = FVector2D::Distance(Screen, Edge);
-                TArray<FVector2f> Bubble;
-                for (int32 Index = 0; Index <= 64; ++Index)
-                {
-                    const float Angle = Index * 2 * PI / 64;
-                    Bubble.Add(FVector2f(Position) + FVector2f(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius);
-                }
-                for (int32 Pass = 0; Pass < 3; ++Pass)
-                {
-                    const float Alpha = Pass == 2 ? 0.9f : 0.14f;
-                    FSlateDrawElement::MakeLines(Out, Layer, Geometry.ToPaintGeometry(), Bubble,
-                        ESlateDrawEffect::None, FLinearColor(1.f, 0.55f, 0.06f, Alpha), true, (10.f - Pass * 4.f) * Scale);
-                }
-            }
-            const int32 Segments = FMath::Max(1, FMath::RoundToInt(64 * Shield / UHeroCombat::ShieldCapacity));
-            TArray<FVector2f> ShieldArc(Ring.GetData(), Segments + 1);
-            FSlateDrawElement::MakeLines(Out, Layer + 2, Rect(10,25,46,46), MoveTemp(ShieldArc),
-                ESlateDrawEffect::None, FLinearColor(1.f, 0.55f, 0.06f), true, 2.f * Scale);
+            Box(140, -18, 476, 11, Panel);
+            Box(141, -17, 474 * Shield / UHeroCombat::ShieldCapacity, 9, FLinearColor(0.65f, 0.31f, 0.055f));
         }
         const float Progress = Combat.GetWaveProgress();
         if (Progress < 1.f)
