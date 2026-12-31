@@ -169,6 +169,9 @@ public:
     float GetLastDamage() const { return LastDamage; }
     float GetDamageTimeLeft() const;
     bool IsWindingUp() const { return StrikeAt > 0.f; }
+    void Taunt(float Duration);
+    void Control(float Duration, bool bWeaken, bool bSlow);
+    bool IsWeakened() const;
     bool IsReturning() const { return bReturning; }
     bool IsEngaged() const { return bEngaged && Health > 0.f; }
     const TArray<FText>& GetAffixes() const { return Affixes; }
@@ -223,6 +226,12 @@ private:
     float NextMove = 0.f;
     float ReactionUntil = 0.f;
     float ShieldYaw = 0.f;
+    float WeakenEnd = 0.f;
+    float StunEnd = 0.f;
+    float SlowEnd = 0.f;
+    float TauntEnd = 0.f;
+    float BossTauntReady = 0.f;
+    int32 StaggerHits = 0;
     bool bEngaged = false;
     bool bReturning = false;
 };

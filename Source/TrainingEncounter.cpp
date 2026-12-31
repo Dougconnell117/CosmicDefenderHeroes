@@ -520,6 +520,40 @@ bool ATrainingKnight::CanSee(const AActor* Hero) const
     return !GetWorld()->LineTraceTestByChannel(GetActorLocation(), Hero->GetActorLocation(), ECC_Visibility, Query);
 }
 
+bool ATrainingKnight::IsWeakened() const
+{
+    return GetWorld()->TimeSeconds < WeakenEnd;
+}
+
+void ATrainingKnight::Taunt(float Duration)
+{
+    const float Now = GetWorld()->TimeSeconds;
+    if (Health <= 0 || Now < BossTauntReady) return;
+    if (Tier.Name == TEXT("Villain")) BossTauntReady = Now + 10.f;
+    bReturning = false;
+    bEngaged = true;
+    TauntEnd = Now + Duration;
+}
+
+void ATrainingKnight::Control(float Duration, bool bWeaken, bool bSlow)
+{
+    if (Health <= 0) return;
+    const float Now = GetWorld()->TimeSeconds;
+    if (bWeaken) WeakenEnd = Now + 12.f;
+    if (Duration <= 0) return;
+    if (Tier.Name == TEXT("Villain") && ++StaggerHits < 3)
+    {
+        if (bSlow) SlowEnd = Now + 4.f;
+        return;
+    }
+    StaggerHits = 0;
+    StrikeAt = 0;
+    StunEnd = Now + Duration;
+    if (bSlow) SlowEnd = StunEnd + 4.f;
+    if (Controller) Controller->StopMovement();
+    Play(Impact, false);
+}
+
 void ATrainingKnight::ReturnHome()
 {
     bEngaged = false;
@@ -567,7 +601,9 @@ void ATrainingKnight::Tick(float DeltaSeconds)
         }
         return;
     }
-    if (bEngaged && (FVector::Dist2D(Home, Hero->GetActorLocation()) > LeashRange ||
+    if (Now < StunEnd) return;
+    GetCharacterMovement()->MaxWalkSpeed = Now < SlowEnd ? 203.f : 290.f;
+    if (bEngaged && Now >= TauntEnd && (FVector::Dist2D(Home, Hero->GetActorLocation()) > LeashRange ||
         FVector::Dist2D(Home, GetActorLocation()) > LeashRange))
     {
         ReturnHome();
@@ -590,7 +626,7 @@ void ATrainingKnight::Tick(float DeltaSeconds)
         StrikeAt = 0.f;
         if (Distance <= MeleeRange && CanSee(Hero))
         {
-            UGameplayStatics::ApplyDamage(Hero, Tier.Damage, Controller, this, nullptr);
+            UGameplayStatics::ApplyDamage(Hero, Tier.Damage * (IsWeakened() ? .9f : 1.f), Controller, this, nullptr);
         }
     }
     if (Now < ReactionUntil) return;
@@ -667,6 +703,12 @@ void ATrainingKnight::Defeat()
     if (Player.IsValid())
     {
         const FVector Ground = GetActorLocation() - FVector(0, 0, 92);
+        if (FMath::RandRange(1, 10000) == 1)
+        {
+            auto* Gear = Player->GetCombat()->GetEquipment();
+            ++Gear->UltimateUpgrades;
+            Gear->SaveProgress();
+        }
         if (auto* Bling = GetWorld()->SpawnActor<ATrainingBling>(LaunchPoint, FRotator::ZeroRotator))
             Bling->Launch(Ground + FVector(0, 130, 0));
         for (int32 Side : {-1, 1})

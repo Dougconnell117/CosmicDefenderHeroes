@@ -8,7 +8,7 @@ class UTexture2D;
 
 enum class EHeroStat : uint8
 {
-    WeaponDamage, CritChance, CritDamage, AttackSpeed, MovementSpeed, HealthOnHit, EnergyOnHit,
+    WeaponDamage, CritRating, CritDamage, AttackSpeed, MovementSpeed, HealthOnHit, EnergyOnHit,
     BrutalRating, BrutalDamage, DodgeRating, DefenseRating, DeflectRating, Count
 };
 
@@ -22,6 +22,7 @@ enum class EGearQuality : uint8 { Common, Uncommon, Rare, Superior, Epic, Legend
 
 struct FHeroStats
 {
+    int32 Attributes[static_cast<int32>(EHeroAttribute::Count)]{};
     float Values[static_cast<int32>(EHeroStat::Count)]{};
     float& operator[](EHeroStat Stat) { return Values[static_cast<int32>(Stat)]; }
     float operator[](EHeroStat Stat) const { return Values[static_cast<int32>(Stat)]; }
@@ -47,6 +48,8 @@ struct FHeroGear
     EGearSlot Slot = EGearSlot::Weapon;
     EGearQuality Quality = EGearQuality::Common;
     int32 ItemLevel = 1;
+    EHeroAttribute Attribute = EHeroAttribute::Count;
+    int32 AttributePoints = 0;
     int32 BlingValue = 1;
     int32 StorePrice() const { return BlingValue + (BlingValue + 1) / 2; }
     bool bAccountBound = false;
@@ -74,13 +77,18 @@ public:
     bool IsLevelTest() const { return bLevelTest; }
     void StartLevelTest(int32 NewLevel);
     TArray<uint8> Loadout;
+    uint8 TalentChoices[5]{};
+    int32 UltimateRank = 1;
+    int32 UltimateUpgrades = 0;
     void RefreshStock();
     float XP = 0.f;
     UTexture2D* GetIcon(EGearSlot Slot) const;
     virtual void Initialize(FSubsystemCollectionBase& Collection) override;
     const FHeroStats& GetBase() const { return Base; }
     const FHeroStats& GetTotal() const { return Total; }
-    int32 GetAttribute(EHeroAttribute Attribute) const { return Attributes[static_cast<int32>(Attribute)]; }
+    int32 GetAttribute(EHeroAttribute Attribute) const { return Total.Attributes[static_cast<int32>(Attribute)]; }
+    int32 GetBonusAttribute(EHeroAttribute Attribute) const { return GetAttribute(Attribute) - Base.Attributes[static_cast<int32>(Attribute)]; }
+    float GetAttackDamage(float AbilityDamage) const;
     float GetPreferredDamageMultiplier() const;
     FHeroStats Preview(const FHeroGear& Candidate) const;
     const TArray<FHeroGear>& GetBag() const { return Bag; }
@@ -88,8 +96,10 @@ public:
     const TArray<FHeroGear>& GetStock() const { return Stock; }
     const TArray<FHeroGear>& GetBuyback() const { return Buyback; }
     int32 GetSetCount(FName Name) const;
-    float RatingFraction(EHeroStat Stat) const;
-    float RollDamage(float Damage, float CritRoll, float BrutalRoll, bool* Critical = nullptr, bool* Brutal = nullptr) const;
+    float RatingFraction(EHeroStat Stat, float Bonus = 0.f) const;
+    float GetCriticalChance() const;
+    float RollDamage(float Damage, float CritRoll, float BrutalRoll, bool* Critical = nullptr, bool* Brutal = nullptr,
+        float ChanceBonus = 0.f, float Modifier = 1.f, float Stored = 0.f) const;
     bool Purchase(int32 Index, bool bBuyback);
     void Sell(int32 Index);
     void Donate(int32 Index);
@@ -142,7 +152,9 @@ private:
     UPROPERTY(Config)
     float DeflectRating = 0.f;
     UPROPERTY(Config)
-    float BrutalCurve = 900.f;
+    float CriticalCurve = 500.f;
+    UPROPERTY(Config)
+    float BrutalCurve = 400.f;
     UPROPERTY(Config)
     float DodgeCurve = 900.f;
     UPROPERTY(Config)
@@ -153,7 +165,6 @@ private:
     bool bShieldFirst = false;
     FHeroStats Base;
     FHeroStats Total;
-    int32 Attributes[static_cast<int32>(EHeroAttribute::Count)]{};
     UPROPERTY()
     TArray<TObjectPtr<UTexture2D>> Icons;
     TArray<FHeroGear> Stock;

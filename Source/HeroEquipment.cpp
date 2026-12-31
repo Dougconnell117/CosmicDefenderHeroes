@@ -12,6 +12,9 @@ namespace
     constexpr int32 SlotCount = static_cast<int32>(EGearSlot::Count);
     constexpr int32 QualityCount = static_cast<int32>(EGearQuality::Count);
     const FName TrialSet(TEXT("Carapace"));
+    // Attribute order follows EHeroAttribute. Each hero defines their own starting profile.
+    constexpr int32 RoachAttributes[] = {3, 2, 2, 3, 1, 1};
+    static_assert(UE_ARRAY_COUNT(RoachAttributes) == int32(EHeroAttribute::Count));
     const TCHAR* CostumeParts[] = {TEXT("Fists"), TEXT("Helmet"), TEXT("Chest"), TEXT("Belt"), TEXT("Boots"), TEXT("Shell")};
     static_assert(UE_ARRAY_COUNT(CostumeParts) == SlotCount);
 }
@@ -31,7 +34,7 @@ const TCHAR* UHeroEquipment::QualityName(EGearQuality Quality)
 const TCHAR* UHeroEquipment::StatName(EHeroStat Stat)
 {
     static const TCHAR* Names[] = {
-        TEXT("Attack Damage"), TEXT("Critical Strike Chance"), TEXT("Critical Strike Damage"),
+        TEXT("Attack Damage"), TEXT("Critical Strike Rating"), TEXT("Critical Strike Damage"),
         TEXT("Attack Speed"), TEXT("Movement Speed"), TEXT("Health on Hit"), TEXT("Energy on Hit"),
         TEXT("Brutal Strike Rating"), TEXT("Brutal Strike Damage"), TEXT("Dodge Rating"),
         TEXT("Defense Rating"), TEXT("Deflect Rating")
@@ -41,7 +44,7 @@ const TCHAR* UHeroEquipment::StatName(EHeroStat Stat)
 
 const TCHAR* UHeroEquipment::AttributeName(EHeroAttribute Attribute)
 {
-    static const TCHAR* Names[] = {TEXT("Constitution"), TEXT("Strength"), TEXT("Dexterity"), TEXT("Speed"), TEXT("Power"), TEXT("Intelligence")};
+    static const TCHAR* Names[] = {TEXT("Constitution"), TEXT("Brawn"), TEXT("Dexterity"), TEXT("Speed"), TEXT("Power"), TEXT("Brain")};
     return Names[static_cast<int32>(Attribute)];
 }
 
@@ -57,7 +60,7 @@ FLinearColor UHeroEquipment::QualityColor(EGearQuality Quality)
 FString UHeroEquipment::FormatStat(EHeroStat Stat, float Value)
 {
     if (Stat == EHeroStat::AttackSpeed) return FString::Printf(TEXT("%.2f/s"), Value);
-    if (Stat == EHeroStat::CritChance || Stat == EHeroStat::CritDamage || Stat == EHeroStat::BrutalDamage)
+    if (Stat == EHeroStat::CritDamage || Stat == EHeroStat::BrutalDamage)
         return FString::Printf(TEXT("%.1f%%"), Value);
     return FString::Printf(TEXT("%.0f"), Value);
 }
@@ -100,14 +103,9 @@ void UHeroEquipment::Initialize(FSubsystemCollectionBase& Collection)
 {
     Super::Initialize(Collection);
     GConfig->GetBool(TEXT("CosmicDefenderHeroes.Options"), TEXT("WarnOnSetDonation"), bWarnOnSetDonation, GGameUserSettingsIni);
-    Attributes[static_cast<int32>(EHeroAttribute::Constitution)] = 3;
-    Attributes[static_cast<int32>(EHeroAttribute::Strength)] = 2;
-    Attributes[static_cast<int32>(EHeroAttribute::Dexterity)] = 2;
-    Attributes[static_cast<int32>(EHeroAttribute::Speed)] = 3;
-    Attributes[static_cast<int32>(EHeroAttribute::Power)] = 1;
-    Attributes[static_cast<int32>(EHeroAttribute::Intelligence)] = 1;
+    for (int32 Index = 0; Index < UE_ARRAY_COUNT(RoachAttributes); ++Index)
+        Base.Attributes[Index] = RoachAttributes[Index];
     Base[EHeroStat::WeaponDamage] = WeaponDamage;
-    Base[EHeroStat::CritChance] = CriticalChance;
     Base[EHeroStat::CritDamage] = CriticalDamage;
     Base[EHeroStat::AttackSpeed] = AttackSpeed;
     Base[EHeroStat::MovementSpeed] = MovementSpeed;
@@ -145,10 +143,20 @@ FHeroGear UHeroEquipment::RollGear(EGearSlot Slot, EGearQuality Quality, int32 L
     FHeroGear Result;
     Result.Slot = Slot;
     Result.Quality = Quality;
-    Result.ItemLevel = FMath::Max(1, Level);
+    Result.ItemLevel = FMath::Clamp(Level, 1, 60);
     Result.BlingValue = 1 + Result.ItemLevel - 1 + static_cast<int32>(Quality);
     Result.SetName = SetName;
     if (!SetName.IsNone()) Result.RequiredHero = TEXT("Roach");
+    if (SetName == TEXT("Scurry") && Slot == EGearSlot::Boots)
+    {
+        Result.Attribute = EHeroAttribute::Speed;
+        Result.AttributePoints = FMath::RandRange(1, 7);
+    }
+    else if (FMath::FRand() < .25f)
+    {
+        Result.Attribute = EHeroAttribute(FMath::RandRange(0, int32(EHeroAttribute::Count) - 1));
+        Result.AttributePoints = FMath::RandRange(1, 3);
+    }
     TArray<EHeroStat> Pool;
     for (int32 Index = 0; Index < StatCount; ++Index) Pool.Add(static_cast<EHeroStat>(Index));
     const int32 Lines = static_cast<int32>(Quality) + 1;
@@ -162,8 +170,11 @@ FHeroGear UHeroEquipment::RollGear(EGearSlot Slot, EGearQuality Quality, int32 L
             if (Slot == EGearSlot::Boots) Stat = EHeroStat::MovementSpeed;
         }
         Pool.RemoveSingle(Stat);
-        static constexpr float Units[] = {1.f, 0.5f, 2.f, 0.025f, 5.f, 1.f, 1.f, 10.f, 3.f, 10.f, 10.f, 10.f};
-        const float Value = Units[static_cast<int32>(Stat)] * FMath::RandRange(1, 3) * (1.f + 0.15f * (Result.ItemLevel - 1));
+        static constexpr float Units[] = {1.f, 5.f, 2.f, 0.025f, 5.f, 1.f, 1.f, 10.f, 3.f, 10.f, 10.f, 10.f};
+        const float Progress = (Result.ItemLevel - 1) / 59.f;
+        const float Value = Stat == EHeroStat::WeaponDamage
+            ? FMath::RandRange(FMath::RoundToInt(FMath::Lerp(35.f,800.f,Progress)), FMath::RoundToInt(FMath::Lerp(45.f,1000.f,Progress)))
+            : Units[static_cast<int32>(Stat)] * FMath::RandRange(1, 3) * (1.f + 0.15f * (Result.ItemLevel - 1));
         Result.Bonuses.Add({Stat, Value});
     }
     return Result;
@@ -171,7 +182,7 @@ FHeroGear UHeroEquipment::RollGear(EGearSlot Slot, EGearQuality Quality, int32 L
 
 float UHeroEquipment::GetPreferredDamageMultiplier() const
 {
-    const float Preferred = static_cast<float>(Attributes[static_cast<int32>(EHeroAttribute::Constitution)] + Attributes[static_cast<int32>(EHeroAttribute::Speed)]);
+    const float Preferred = GetAttribute(EHeroAttribute::Constitution) + GetAttribute(EHeroAttribute::Speed);
     return 1.f + Preferred * 0.05f;
 }
 
@@ -187,8 +198,18 @@ FHeroStats UHeroEquipment::Calculate(const TArray<FHeroGear>& Items) const
     for (const FHeroGear& Item : Items)
     {
         if (Item.SetName == TrialSet) ++Pieces;
+        if (Item.Attribute != EHeroAttribute::Count)
+            Result.Attributes[int32(Item.Attribute)] += Item.AttributePoints;
         for (const FGearBonus& Bonus : Item.Bonuses) Result[Bonus.Stat] += Bonus.Value;
     }
+    const auto Extra = [&](EHeroAttribute Attribute) { return Result.Attributes[int32(Attribute)] - Base.Attributes[int32(Attribute)]; };
+    Result[EHeroStat::DefenseRating] += 15.f * Extra(EHeroAttribute::Constitution);
+    Result[EHeroStat::BrutalDamage] += 5.f * Extra(EHeroAttribute::Strength);
+    Result[EHeroStat::CritRating] += 5.f * Extra(EHeroAttribute::Dexterity);
+    Result[EHeroStat::DodgeRating] += 10.f * Extra(EHeroAttribute::Dexterity);
+    Result[EHeroStat::MovementSpeed] += 10.f * Extra(EHeroAttribute::Speed);
+    Result[EHeroStat::AttackSpeed] += .025f * Extra(EHeroAttribute::Speed);
+    Result[EHeroStat::CritDamage] += 3.f * Extra(EHeroAttribute::Power);
     if (Pieces >= 2) Result[EHeroStat::WeaponDamage] += 5;
     if (Pieces >= 4) Result[EHeroStat::DeflectRating] += 100;
     if (Pieces >= 6) Result[EHeroStat::BrutalRating] += 100;
@@ -208,7 +229,7 @@ namespace
     constexpr const TCHAR* SaveSlot = TEXT("RoachProgress");
     struct FProgress
     {
-        int32 Version = 5;
+        int32 Version = 8;
         int32 Level = 1;
         float XP = 0;
         int32 Blings = 0;
@@ -217,11 +238,14 @@ namespace
         TArray<uint8> Loadout;
         TArray<FHeroGear> Buyback;
         int32 Reputation = 0;
+        uint8 Choices[5]{};
+        int32 Rank = 1;
+        int32 Upgrades = 0;
 
         bool Serialize(FArchive& Ar)
         {
             Ar << Version << Level << XP << Blings << Quest;
-            if (Ar.IsError() || Version < 1 || Version > 5 || Level < 1 || Level > 60 || !FMath::IsFinite(XP)
+            if (Ar.IsError() || Version < 1 || Version > 8 || Level < 1 || Level > 60 || !FMath::IsFinite(XP)
                 || XP < 0 || Blings < 0 || Quest > 3) return false;
             for (auto* Items : {&Bag, &Worn, &Buyback})
             {
@@ -254,6 +278,13 @@ namespace
                     }
                     else if (!Item.SetName.IsNone()) Item.RequiredHero = TEXT("Roach");
                     if (Items == &Worn) Item.bAccountBound = true;
+                    if (Version >= 6)
+                    {
+                        uint8 Attribute = uint8(Item.Attribute);
+                        Ar << Attribute << Item.AttributePoints;
+                        if (Attribute > uint8(EHeroAttribute::Count) || Item.AttributePoints < 0 || Item.AttributePoints > 7) return false;
+                        Item.Attribute = EHeroAttribute(Attribute);
+                    }
                     Item.Bonuses.SetNum(Lines);
                     for (auto& Bonus : Item.Bonuses)
                     {
@@ -261,6 +292,7 @@ namespace
                         Ar << Stat << Bonus.Value;
                         if (Stat >= StatCount || !FMath::IsFinite(Bonus.Value)) return false;
                         Bonus.Stat = EHeroStat(Stat);
+                        if (Version < 7 && Bonus.Stat == EHeroStat::CritRating) Bonus.Value *= 10.f;
                     }
                 }
             }
@@ -273,10 +305,20 @@ namespace
                 for (uint8& Ability : Loadout)
                 {
                     Ar << Ability;
-                    if (Ability > 6) return false;
+                    if (Ability > (Version >= 8 ? 16 : 6) || Ability == 9 || Ability == 14) return false;
                 }
             }
             if (Version >= 5) Ar << Reputation;
+            if (Version >= 8)
+            {
+                for (uint8& Choice : Choices)
+                {
+                    Ar << Choice;
+                    if (Choice > 3) return false;
+                }
+                Ar << Rank << Upgrades;
+                if (Rank < 1 || Rank > 20 || Upgrades < 0) return false;
+            }
             return !Ar.IsError() && Reputation >= 0;
         }
     };
@@ -294,7 +336,10 @@ void UHeroEquipment::StartLevelTest(int32 NewLevel)
 void UHeroEquipment::SaveProgress() const
 {
     if (bLevelTest || FParse::Param(FCommandLine::Get(), TEXT("CombatPreview"))) return;
-    FProgress Data{5, HeroLevel, XP, Blings, uint8(TrainingQuest), Bag, Worn, Loadout, Buyback, VendorReputation};
+    FProgress Data{8, HeroLevel, XP, Blings, uint8(TrainingQuest), Bag, Worn, Loadout, Buyback, VendorReputation};
+    FMemory::Memcpy(Data.Choices, TalentChoices, sizeof(TalentChoices));
+    Data.Rank = UltimateRank;
+    Data.Upgrades = UltimateUpgrades;
     TArray<uint8> Bytes;
     FMemoryWriter Writer(Bytes);
     if (!Data.Serialize(Writer) || !UGameplayStatics::SaveDataToSlot(Bytes, SaveSlot, 0))
@@ -317,6 +362,9 @@ void UHeroEquipment::LoadProgress()
     Buyback = MoveTemp(Data.Buyback);
     VendorReputation = Data.Reputation;
     Loadout = MoveTemp(Data.Loadout);
+    FMemory::Memcpy(TalentChoices, Data.Choices, sizeof(TalentChoices));
+    UltimateRank = Data.Rank;
+    UltimateUpgrades = Data.Upgrades;
     Recalculate();
 }
 
@@ -324,6 +372,9 @@ void UHeroEquipment::ResetProgress()
 {
     HeroLevel = 1;
     Loadout.Reset();
+    FMemory::Memzero(TalentChoices, sizeof(TalentChoices));
+    UltimateRank = 1;
+    UltimateUpgrades = 0;
     RefreshStock();
     XP = 0;
     Blings = 0;
@@ -439,26 +490,40 @@ void UHeroEquipment::Unequip(EGearSlot Slot)
     SaveProgress();
 }
 
-float UHeroEquipment::RatingFraction(EHeroStat Stat) const
+float UHeroEquipment::RatingFraction(EHeroStat Stat, float Bonus) const
 {
     float Curve;
     switch (Stat)
     {
+        case EHeroStat::CritRating: Curve = CriticalCurve; break;
         case EHeroStat::BrutalRating: Curve = BrutalCurve; break;
         case EHeroStat::DodgeRating: Curve = DodgeCurve; break;
         case EHeroStat::DefenseRating: Curve = DefenseCurve; break;
         case EHeroStat::DeflectRating: Curve = DeflectCurve; break;
         default: return 0.f;
     }
-    const float Rating = FMath::Max(0.f, Total[Stat]);
-    return Rating / (Rating + FMath::Max(1.f, Curve));
+    const float Rating = FMath::Max(0.f, Total[Stat] + Bonus);
+    const float Limit = Stat == EHeroStat::CritRating || Stat == EHeroStat::BrutalRating ? .5f : 1.f;
+    return Limit * Rating / (Rating + FMath::Max(1.f, Curve));
 }
 
-float UHeroEquipment::RollDamage(float Damage, float CritRoll, float BrutalRoll, bool* Critical, bool* Brutal) const
+float UHeroEquipment::GetCriticalChance() const
 {
-    const float Hit = Damage + Total[EHeroStat::WeaponDamage];
-    const bool bCritical = CritRoll < Total[EHeroStat::CritChance] / 100.f;
-    const bool bBrutal = bCritical && BrutalRoll < RatingFraction(EHeroStat::BrutalRating);
+    return FMath::Clamp(CriticalChance / 100.f + RatingFraction(EHeroStat::CritRating), 0.f, 1.f);
+}
+
+float UHeroEquipment::GetAttackDamage(float AbilityDamage) const
+{
+    const float Physical = 1.f + .02f * GetBonusAttribute(EHeroAttribute::Strength);
+    const float Ability = 1.f + .02f * GetBonusAttribute(EHeroAttribute::Power);
+    return (AbilityDamage * Ability + Total[EHeroStat::WeaponDamage]) * GetPreferredDamageMultiplier() * Physical;
+}
+
+float UHeroEquipment::RollDamage(float Damage, float CritRoll, float BrutalRoll, bool* Critical, bool* Brutal, float ChanceBonus, float Modifier, float Stored) const
+{
+    const float Hit = (GetAttackDamage(Damage) + Stored) * Modifier;
+    const bool bCritical = CritRoll < GetCriticalChance() + ChanceBonus;
+    const bool bBrutal = bCritical && BrutalRoll < RatingFraction(EHeroStat::BrutalRating) + ChanceBonus;
     if (Critical) *Critical = bCritical;
     if (Brutal) *Brutal = bBrutal;
     if (!bCritical) return Hit;

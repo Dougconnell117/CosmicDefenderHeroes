@@ -20,7 +20,28 @@ class UHeroEquipment;
 UENUM()
 enum class EHeroAbility : uint8
 {
-    Empty, Basic, PowerPunch, Dash, Shield, DashPunch, EnergyRecovery
+    Empty, Basic, PowerPunch, Dash, Shield, DashPunch, EnergyRecovery,
+    Pursuit, Frenzy, Run, Heavy, Challenge, Rebound, Slam, Relentless, Payback, Storm, Ultimate, Count
+};
+
+enum class ERoachTalent : uint8
+{
+    Slipstream, HardenedShell, Counterattack, SecondWind, ReinforcedRecovery, KineticReturn,
+    Quickstep, Lockdown, Intercept, BrutalStorm, HardCounter, Momentum, FullThrottle, ShellGuard, Aftershock
+};
+
+struct FRoachPower
+{
+    const TCHAR* Name;
+    int32 Level;
+    float Minimum, Maximum, Energy, Cooldown;
+    const TCHAR* Description;
+};
+
+struct FRoachTalent
+{
+    const TCHAR* Name;
+    const TCHAR* Description;
 };
 
 struct FDamageNumber
@@ -63,7 +84,7 @@ public:
     float GetHealth() const { return Health; }
     float GetLastDamage() const { return LastDamage; }
     float GetDamageTimeLeft() const;
-    static constexpr float MaxHealth = 10000.f;
+    static constexpr float MaxHealth = 1000000.f;
 
 private:
     void ResetTarget();
@@ -125,6 +146,24 @@ public:
     void AddXP(float Amount);
     void ReloadProgress();
     void SetTestLevel(int32 NewLevel);
+    static const FRoachPower& Power(EHeroAbility Ability);
+    static const FRoachTalent& Talent(ERoachTalent Choice);
+    static int32 TalentLevel(int32 Tier);
+    bool HasTalent(ERoachTalent Choice) const;
+    void SelectTalent(ERoachTalent Choice);
+    bool IsUnlocked(EHeroAbility Ability) const;
+    bool CastPower(EHeroAbility Ability, AActor* Enemy);
+    void UpgradeUltimate();
+    FString DamageRange(EHeroAbility Ability, int32 Rank, bool bAftershock = false) const;
+    float GetAttackSpeed() const;
+    float GetMovementSpeed() const;
+    float GetDefenseBonus() const;
+    float GetStoredDamage() const { return StoredDamage; }
+    float GetPaybackDamage() const { return PaybackDamage; }
+    bool IsUltimateActive() const;
+    bool IsStormActive() const { return StormStart >= 0.f; }
+    FVector GetStormCenter() const { return StormCenter; }
+    float GetStormElapsed() const;
     int32 GetLevel() const { return Level; }
     float GetXP() const { return XP; }
     float GetXPRequired() const;
@@ -144,8 +183,8 @@ public:
     bool CanEditPowers() const;
     void AssignPower(EHeroAbility Ability, int32 Destination);
     UTexture2D* GetSlotIcon(const FHeroSlot& Slot) const;
-    float GetMaxEnergy() const { return 500.f; }
-    float GetMaxHealth() const { return 100.f * (1.f + (Level - 1) * HealthGrowth); }
+    float GetMaxEnergy() const;
+    float GetMaxHealth() const;
     float GetShieldCapacity() const { return 0.3f * GetMaxHealth(); }
 
 private:
@@ -155,7 +194,44 @@ private:
     void ResolveHit();
     UAnimMontage* PlayAnimation(UAnimSequence* Clip, float Duration);
     void UpdateDash(float DeltaTime);
-    bool HitEnemy(AActor* Enemy, float BaseDamage);
+    bool HitEnemy(AActor* Enemy, float BaseDamage, EHeroAbility Ability = EHeroAbility::Empty, float Extra = 0.f);
+    void UpdatePowers(float DeltaTime);
+    void ResetPowers();
+    void ApplyShield(float Capacity, float Duration);
+    void TickStorm();
+    void FinishUltimate();
+    float DamageModifier(EHeroAbility Ability, AActor* Enemy) const;
+    float RankScale(int32 Rank) const;
+    TArray<AActor*> NearbyEnemies(FVector Center, float Radius) const;
+    bool RushTo(AActor* Enemy);
+    float ReadyTimes[int32(EHeroAbility::Count)]{};
+    float RunStart = -1.f;
+    float FrenzyTick = 0.f;
+    bool bFrenzy = false;
+    TWeakObjectPtr<AActor> FrenzyTarget;
+    float StormStart = -1.f;
+    int32 StormTicks = 0;
+    FVector StormCenter = FVector::ZeroVector;
+    TMap<TWeakObjectPtr<AActor>,int32> StormHits;
+    TSet<TWeakObjectPtr<AActor>> CenterHits;
+    float UltimateEnd = 0.f;
+    float StoredDamage = 0.f;
+    TSet<TWeakObjectPtr<AActor>> Attackers;
+    float PaybackDamage = 0.f;
+    float DefenseEnd = 0.f;
+    float MomentumDefenseEnd = 0.f;
+    float HardenedEnd = 0.f;
+    float ThrottleEnd = 0.f;
+    float RecoveryHealTick = 0.f;
+    int32 RecoveryHeals = 0;
+    float QuickstepReady = 0.f;
+    float KineticEnergy = 0.f;
+    float RelentlessExpires = 0.f;
+    int32 RelentlessStacks = 0;
+    bool bCounterattack = false;
+    bool bMomentum = false;
+    float PunchMultiplier = 1.f;
+    float ShieldDurationActive = 0.f;
     void HitDashPath(const FVector& Start, const FVector& End);
     TArray<FDamageNumber> DamageNumbers;
     TSet<TWeakObjectPtr<AActor>> DashHits;
@@ -172,7 +248,6 @@ private:
 
     UPROPERTY(Config, EditAnywhere, Category="Combat")
     TArray<FHeroSlot> Slots;
-    TArray<FHeroSlot> TestLoadout;
     UPROPERTY(Config, EditAnywhere, Category="Combat")
     float AttackRange = 150.f;
     UPROPERTY(Config, EditAnywhere, Category="Combat")

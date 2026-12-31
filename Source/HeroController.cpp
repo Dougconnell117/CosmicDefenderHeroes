@@ -405,6 +405,22 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
     }
     const EHeroAbility Ability = Combat->AbilityForKey(Params.Key);
     if (Powers && Params.Key.IsMouseButton() && Params.Event != IE_Released) return true;
+    if (Params.Key == EKeys::E || Params.Key == EKeys::U || Ability >= EHeroAbility::Pursuit)
+    {
+        const auto Power = Params.Key == EKeys::E ? EHeroAbility::Run : Params.Key == EKeys::U ? EHeroAbility::Ultimate : Ability;
+        if (Params.Event == IE_Released) Combat->ReleaseAbility(Power);
+        else if (Params.Event == IE_Pressed || Params.Event == IE_DoubleClick)
+        {
+            FHitResult Hit;
+            GetHitResultUnderCursor(ECC_Visibility, true, Hit);
+            if (Combat->CastPower(Power,Hit.GetActor()) && Power == EHeroAbility::Storm)
+            {
+                bMovingByClick = bResumeClick = false;
+                PendingLoot.Reset();
+            }
+        }
+        return true;
+    }
     if (Ability == EHeroAbility::EnergyRecovery)
     {
         if (Params.Event == IE_Pressed || Params.Event == IE_DoubleClick) Combat->RecoverEnergy();
@@ -437,7 +453,7 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
         }
         return true;
     }
-    if (Combat->IsCharging() && Params.Event != IE_Released) return true;
+    if ((Combat->IsCharging() || Combat->IsStormActive()) && Params.Event != IE_Released) return true;
     if (Ability == EHeroAbility::Shield)
     {
         if (Params.Event == IE_Pressed || Params.Event == IE_DoubleClick) Combat->ActivateShield();

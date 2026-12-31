@@ -271,19 +271,26 @@ private:
                 Row(UHeroEquipment::AttributeName(Attribute), FString::FromInt(Equipment->GetAttribute(Attribute)), Colors[Index], 16);
             }
             Row(TEXT("Level"), FString::FromInt(LastLevel), Colors[4], 15);
-            Row(TEXT("Damage reduction"), FString::Printf(TEXT("%.1f%%"), 100.f * Equipment->RatingFraction(EHeroStat::DefenseRating)), Colors[3], 15);
+            Row(TEXT("Damage reduction"), FString::Printf(TEXT("%.1f%%"), 100.f * Equipment->RatingFraction(EHeroStat::DefenseRating, Controller->GetCombat()->GetDefenseBonus())), Colors[3], 15);
             Row(TEXT("Attack damage"), Controller->GetCombat()->GetBasicDamageRange(), Gold, 15);
         }
         const EHeroStat Order[] = {
-            EHeroStat::WeaponDamage, EHeroStat::CritChance, EHeroStat::CritDamage, EHeroStat::BrutalRating,
+            EHeroStat::WeaponDamage, EHeroStat::CritRating, EHeroStat::CritDamage, EHeroStat::BrutalRating,
             EHeroStat::BrutalDamage, EHeroStat::AttackSpeed, EHeroStat::MovementSpeed, EHeroStat::HealthOnHit,
             EHeroStat::EnergyOnHit, EHeroStat::DodgeRating, EHeroStat::DefenseRating, EHeroStat::DeflectRating
         };
         for (int32 Index = 0; bShowStats && Index < UE_ARRAY_COUNT(Order); ++Index)
         {
             const auto Stat = Order[Index];
-            const FString Value = Stat == EHeroStat::WeaponDamage ? Controller->GetCombat()->GetBasicDamageRange()
+            FString Value = Stat == EHeroStat::WeaponDamage ? Controller->GetCombat()->GetBasicDamageRange()
                 : UHeroEquipment::FormatStat(Stat, Equipment->GetTotal()[Stat]);
+            if (Stat == EHeroStat::AttackSpeed) Value = UHeroEquipment::FormatStat(Stat,Controller->GetCombat()->GetAttackSpeed());
+            if (Stat == EHeroStat::MovementSpeed) Value = UHeroEquipment::FormatStat(Stat,Controller->GetCombat()->GetMovementSpeed());
+            if (Stat == EHeroStat::DefenseRating) Value = UHeroEquipment::FormatStat(Stat,Equipment->GetTotal()[Stat] + Controller->GetCombat()->GetDefenseBonus());
+            if (Stat == EHeroStat::CritRating)
+                Value += FString::Printf(TEXT("   (%.1f%% chance)"), 100.f * Equipment->GetCriticalChance());
+            if (Stat == EHeroStat::BrutalRating)
+                Value += FString::Printf(TEXT("   (%.1f%% of crits)"), 100.f * Equipment->RatingFraction(Stat));
             Row(UHeroEquipment::StatName(Stat), Value, FLinearColor::White, 11);
         }
         const FVector2D Positions[] = {{708,148},{437,148},{437,254},{437,360},{708,254},{708,360}};
@@ -342,6 +349,9 @@ private:
         Info->SetVisibility(EVisibility::Visible);
         const FHeroGear& Item = Inspection[Selected];
         Details->AddSlot().AutoHeight().HAlign(HAlign_Center)[Text(Item.GetName(), Item.GetColor(), 14)];
+        if (Item.AttributePoints > 0)
+            Details->AddSlot().AutoHeight()[Text(FString::Printf(TEXT("+%d  %s"), Item.AttributePoints,
+                UHeroEquipment::AttributeName(Item.Attribute)), Gold, 11)];
         for (const FGearBonus& Bonus : Item.Bonuses)
         {
             const TCHAR* Name = Bonus.Stat == EHeroStat::WeaponDamage ? TEXT("Weapon Damage") : UHeroEquipment::StatName(Bonus.Stat);
@@ -405,6 +415,9 @@ private:
                 + SHorizontalBox::Slot().Padding(10,0).HAlign(HAlign_Center).VAlign(VAlign_Center)
                 [Text(Item ? Item->GetName() : TEXT("Empty slot"), Color, 13)]
             ];
+            if (Item && Item->AttributePoints > 0)
+                Rows->AddSlot().AutoHeight()[Text(FString::Printf(TEXT("+%d  %s"), Item->AttributePoints,
+                    UHeroEquipment::AttributeName(Item->Attribute)), Gold, 11)];
             if (Item && !Item->SetName.IsNone())
                 Rows->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0,0,0,6)
                 [Text(FString::Printf(TEXT("%s set   %d/6"), *Item->SetName.ToString(), Equipment->GetSetCount(Item->SetName)), Gold, 11)];

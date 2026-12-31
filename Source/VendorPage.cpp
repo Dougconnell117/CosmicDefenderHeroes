@@ -151,6 +151,9 @@ private:
     {
         auto Rows = SNew(SVerticalBox);
         Rows->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0,0,0,12)[Label(Item.GetName(),Item.GetColor(),16)];
+        if (Item.AttributePoints > 0)
+            Rows->AddSlot().AutoHeight()[Label(FString::Printf(TEXT("+%d  %s"), Item.AttributePoints,
+                UHeroEquipment::AttributeName(Item.Attribute)), Gold, 11)];
         for (const auto& Bonus : Item.Bonuses)
             Rows->AddSlot().AutoHeight().Padding(0,3)
             [Label(FString::Printf(TEXT("+%s  %s"), *UHeroEquipment::FormatStat(Bonus.Stat,Bonus.Value),

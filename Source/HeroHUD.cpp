@@ -103,10 +103,11 @@ public:
                 Slot.Key == EKeys::RightMouseButton ? TEXT("RMB") : Slot.Key.GetDisplayName().ToString();
             Label(X + 5, 61, *Key);
             const FSlateBrush* Icon = Icons.Find(Combat.GetSlotIcon(Slot));
-            if (!Icon) continue;
+            if (!Icon && Slot.Ability != EHeroAbility::Empty)
+                Label(X + 4, 26, *FString(UHeroCombat::Power(Slot.Ability).Name).Left(7));
             const float Seconds = Combat.GetCooldownSeconds(Slot.Ability);
             const bool bDim = Seconds > 0.f || !Combat.HasResources(Slot.Ability);
-            FSlateDrawElement::MakeBox(Out, Layer + 1, Rect(X + 6, 19, 42, 42), Icon,
+            if (Icon) FSlateDrawElement::MakeBox(Out, Layer + 1, Rect(X + 6, 19, 42, 42), Icon,
                 ESlateDrawEffect::None, FLinearColor(1.f, 1.f, 1.f, bDim ? 0.6f : 1.f));
             DrawCountdown(X + 27, Seconds, 15);
             if (Slot.Ability == EHeroAbility::DashPunch)
@@ -125,6 +126,15 @@ public:
                 }
             }
         }
+        if (Combat.GetLevel() >= 60)
+        {
+            Box(618, 22, 38, 58, Panel);
+            Label(624, 28, TEXT("ULT"));
+            Label(632, 61, TEXT("U"));
+            DrawCountdown(637, Combat.GetCooldownSeconds(EHeroAbility::Ultimate), 12);
+        }
+        if (Combat.IsUltimateActive())
+            Label(260,-36,*FString::Printf(TEXT("AFTER THE END    Stored damage %d"),FMath::RoundToInt(Combat.GetStoredDamage())));
         const float Level = FMath::Clamp(Combat.GetLevelProgress(), 0.f, 1.f);
         const float Tenth = Level >= 1.f ? 1.f : FMath::Frac(Level * 10.f);
         Box(140, -4, 476, 6, Panel);

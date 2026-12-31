@@ -121,8 +121,8 @@ UTexture2D* UHeroCombat::GetSlotIcon(const FHeroSlot& Slot) const
         case EHeroAbility::DashPunch: return DashPunchIcon;
         case EHeroAbility::EnergyRecovery: return RecoveryIcon;
         case EHeroAbility::Empty: return nullptr;
+        default: return nullptr;
     }
-    return nullptr;
 }
 
 void UHeroCombat::Initialize(APortalPlayerController* Owner)
@@ -189,7 +189,7 @@ void UHeroCombat::UnlockShield()
 
 bool UHeroCombat::CanEditPowers() const
 {
-    if (Health <= 0 || IsAttacking() || IsDashing() || IsCharging() || GetTarget()) return false;
+    if (Health <= 0 || IsStormActive() || IsUltimateActive() || bFrenzy || IsAttacking() || IsDashing() || IsCharging() || GetTarget()) return false;
     for (TActorIterator<ATrainingKnight> It(GetWorld()); It; ++It)
         if (It->IsEngaged()) return false;
     return true;
@@ -197,7 +197,7 @@ bool UHeroCombat::CanEditPowers() const
 
 void UHeroCombat::AssignPower(EHeroAbility Ability, int32 Destination)
 {
-    if (!CanEditPowers() || Ability == EHeroAbility::Empty || (Ability == EHeroAbility::Shield && Level < 2)) return;
+    if (!CanEditPowers() || !IsUnlocked(Ability) || Ability == EHeroAbility::Run || Ability == EHeroAbility::Relentless || Ability == EHeroAbility::Ultimate) return;
     if (Ability == EHeroAbility::DashPunch && !HasDashPunch()) return;
     if (Ability == EHeroAbility::EnergyRecovery && !HasRecovery()) return;
     const int32 Source = Slots.IndexOfByPredicate([Ability](const FHeroSlot& Slot) { return Slot.Ability == Ability; });
@@ -232,15 +232,21 @@ float UHeroCombat::GetMedkitCooldown() const
 
 void UHeroCombat::RecoverEnergy()
 {
-    if (!HasRecovery() || Health <= 0.f || Energy >= GetMaxEnergy() || IsCharging() || IsDashing()
+    const bool bHeal = HasTalent(ERoachTalent::ReinforcedRecovery) && !IsUltimateActive();
+    if (!HasRecovery() || Health <= 0.f || (Energy >= GetMaxEnergy() && (!bHeal || Health >= GetMaxHealth())) || IsCharging() || IsDashing()
         || GetCooldownSeconds(EHeroAbility::EnergyRecovery) > 0.f) return;
     Energy = FMath::Min(GetMaxEnergy(), Energy + 150.f);
     RecoveryReady = GetWorld()->TimeSeconds + 12.f;
+    if (bHeal)
+    {
+        RecoveryHeals = 5;
+        RecoveryHealTick = GetWorld()->TimeSeconds + 1.f;
+    }
 }
 
 void UHeroCombat::UseMedkit()
 {
-    if (Health <= 0.f || Health >= GetMaxHealth() || GetMedkitCooldown() > 0.f) return;
+    if (IsUltimateActive() || Health <= 0.f || Health >= GetMaxHealth() || GetMedkitCooldown() > 0.f) return;
     Health = FMath::Min(GetMaxHealth(), Health + GetMaxHealth() * MedkitHealFraction);
     MedkitReady = GetWorld()->TimeSeconds + MedkitCooldown;
 }
@@ -249,9 +255,17 @@ void UHeroCombat::ActivateShield()
 {
     if (Level < 2 || Health <= 0.f || GetCooldownSeconds(EHeroAbility::Shield) > 0.f) return;
     const float Now = GetWorld()->TimeSeconds;
-    ShieldPoints = GetShieldCapacity();
-    ShieldExpires = Now + ShieldDuration;
     ShieldReady = Now + ShieldCooldown;
+    if (HasTalent(ERoachTalent::HardenedShell)) HardenedEnd = Now + 3.f;
+    ApplyShield(GetShieldCapacity(), ShieldDuration);
+}
+
+void UHeroCombat::ApplyShield(float Capacity, float Duration)
+{
+    ShieldPoints = Capacity;
+    ShieldDurationActive = Duration;
+    ShieldExpires = GetWorld()->TimeSeconds + Duration;
+    KineticEnergy = 0.f;
     if (!ShieldShell && ShieldMesh && ShieldGlow)
     {
         ACharacter* Hero = Controller->GetCharacter();
@@ -283,31 +297,47 @@ float UHeroCombat::GetShieldPoints() const
 void UHeroCombat::OnHeroDamaged(AActor*, float Damage, const UDamageType* Type, AController*, AActor* Causer)
 {
     if (Health <= 0.f || Damage <= 0.f) return;
+    if (IsUltimateActive())
+    {
+        StoredDamage += Damage;
+        if (IsValid(Causer)) Attackers.Add(Causer);
+    }
+    if (IsStormActive()) return;
+    if (GetWorld()->TimeSeconds < HardenedEnd) Damage *= .8f;
     const bool bShielded = GetShieldPoints() > 0.f;
     if (!bShielded || !Equipment->ShieldFirst())
     {
         if (FMath::FRand() < Equipment->RatingFraction(EHeroStat::DodgeRating)) return;
-        Damage *= 1.f - Equipment->RatingFraction(EHeroStat::DefenseRating);
+        Damage *= 1.f - Equipment->RatingFraction(EHeroStat::DefenseRating, GetDefenseBonus());
         if (FMath::FRand() < Equipment->RatingFraction(EHeroStat::DeflectRating))
         {
             Damage *= 0.5f;
             if (IsValid(Causer) && Causer->ActorHasTag(TEXT("Enemy")))
-                UGameplayStatics::ApplyDamage(Causer, Damage, Controller, Controller->GetPawn(), nullptr);
+                HitEnemy(Causer, 0.f, EHeroAbility::Empty, Damage);
         }
     }
     if (bShielded)
     {
         const bool bPoison = Type && Type->IsA<URoachPoisonDamage>();
         // The breaking hit is fully absorbed. Only later hits can reach health.
+        PaybackDamage = FMath::Min(GetShieldCapacity(), PaybackDamage + Damage);
+        if (HasTalent(ERoachTalent::KineticReturn))
+        {
+            const float Restore = FMath::Min(100.f - KineticEnergy, Damage * .5f);
+            KineticEnergy += Restore;
+            Energy = FMath::Min(GetMaxEnergy(), Energy + Restore);
+        }
         ShieldPoints = FMath::Max(0.f, ShieldPoints - Damage * (bPoison ? 0.5f : 1.f));
+        if (ShieldPoints == 0.f && HasTalent(ERoachTalent::Counterattack)) bCounterattack = true;
         if (ShieldPoints == 0.f && ShieldShell) ShieldShell->SetVisibility(false);
         return;
     }
-    Health = FMath::Clamp(Health - Damage, 0.f, GetMaxHealth());
+    Health = FMath::Clamp(Health - Damage, IsUltimateActive() ? 1.f : 0.f, GetMaxHealth());
     if (Health == 0.f)
     {
         CancelAttack();
         Controller->StopMovement();
+        ResetPowers();
         DashRemaining = 0.f;
         ChargeStart = -1.f;
         DashPunchDamage = 0.f;
@@ -386,21 +416,35 @@ void UHeroCombat::ReloadProgress()
 
 void UHeroCombat::SetTestLevel(int32 NewLevel)
 {
-    if (!Equipment->IsLevelTest()) TestLoadout = Slots;
+    ResetPowers();
     Equipment->StartLevelTest(NewLevel);
     ReloadProgress();
     CancelAttack();
     Controller->StopMovement();
-    Slots = TestLoadout;
+    if (Slots.Num() != 8) Slots = GetDefault<UHeroCombat>()->Slots;
     for (auto& Slot : Slots)
     {
-        if ((Slot.Ability == EHeroAbility::Shield && Level < 2) ||
-            (Slot.Ability == EHeroAbility::DashPunch && Level < DashPunchLevel) ||
-            (Slot.Ability == EHeroAbility::EnergyRecovery && Level < RecoveryLevel))
+        if (!IsUnlocked(Slot.Ability))
             Slot.Ability = EHeroAbility::Empty;
     }
-    if (Level >= 2 && !Slots.ContainsByPredicate([](const FHeroSlot& Slot) { return Slot.Ability == EHeroAbility::Shield; }))
-        UnlockShield();
+    const auto EnsurePower = [&](EHeroAbility Ability, FKey Preferred)
+    {
+        if (Slots.ContainsByPredicate([Ability](const FHeroSlot& Slot) { return Slot.Ability == Ability; })) return;
+        auto* Free = Slots.FindByPredicate([Preferred](const FHeroSlot& Slot)
+        {
+            return Slot.Key == Preferred && Slot.Ability == EHeroAbility::Empty;
+        });
+        if (!Free) Free = Slots.FindByPredicate([](const FHeroSlot& Slot) { return Slot.Ability == EHeroAbility::Empty; });
+        if (Free) Free->Ability = Ability;
+    };
+    EnsurePower(EHeroAbility::Basic, EKeys::LeftMouseButton);
+    EnsurePower(EHeroAbility::PowerPunch, EKeys::A);
+    EnsurePower(EHeroAbility::Dash, EKeys::RightMouseButton);
+    if (Level >= 2) EnsurePower(EHeroAbility::Shield, EKeys::S);
+    if (Level >= DashPunchLevel) EnsurePower(EHeroAbility::DashPunch, EKeys::D);
+    if (Level >= RecoveryLevel) EnsurePower(EHeroAbility::EnergyRecovery, EKeys::F);
+    if (Level >= 30) EnsurePower(EHeroAbility::Storm, EKeys::G);
+    if (Level >= 6) EnsurePower(EHeroAbility::Frenzy, EKeys::H);
     Equipment->Loadout.Reset();
     for (const auto& Slot : Slots) Equipment->Loadout.Add(uint8(Slot.Ability));
     Health = GetMaxHealth();
@@ -439,10 +483,20 @@ void UHeroCombat::AddXP(float Amount)
     LevelProgress = Level == 60 ? 1.f : FMath::Clamp(XP / GetXPRequired(), 0.f, 1.f);
 }
 
+float UHeroCombat::GetMaxHealth() const
+{
+    return 100.f * (1.f + (Level - 1) * HealthGrowth) + 10.f * Equipment->GetBonusAttribute(EHeroAttribute::Constitution);
+}
+
+float UHeroCombat::GetMaxEnergy() const
+{
+    return 500.f + 10.f * Equipment->GetBonusAttribute(EHeroAttribute::Intelligence);
+}
+
 FString UHeroCombat::GetBasicDamageRange() const
 {
-    const int32 Bonus = FMath::RoundToInt(Equipment->GetTotal()[EHeroStat::WeaponDamage]);
-    return FString::Printf(TEXT("%d-%d"), BasicDamageMin + Bonus, BasicDamageMax + Bonus);
+    return FString::Printf(TEXT("%d-%d"), FMath::RoundToInt(Equipment->GetAttackDamage(BasicDamageMin)),
+        FMath::RoundToInt(Equipment->GetAttackDamage(BasicDamageMax)));
 }
 
 void UHeroCombat::CancelAttack()
@@ -456,6 +510,8 @@ void UHeroCombat::CancelAttack()
 
 void UHeroCombat::ReleaseAbility(EHeroAbility Ability)
 {
+    if (Ability == EHeroAbility::Run) RunStart = -1.f;
+    if (Ability == EHeroAbility::Frenzy) bFrenzy = false;
     if (Ability == EHeroAbility::Basic) bBasicHeld = false;
     if (Ability == EHeroAbility::PowerPunch) bPunchHeld = false;
 }
@@ -502,7 +558,7 @@ void UHeroCombat::SelectTarget(AActor* Enemy, EHeroAbility Ability)
 void UHeroCombat::RequestPowerPunch()
 {
     bPunchHeld = (bStationary || Target.IsValid()) && !IsDashing() && Health > 0.f;
-    if (Energy < PunchCost)
+    if (!HasResources(EHeroAbility::PowerPunch))
     {
         FlashUntil = GetWorld()->TimeSeconds + 0.45f;
     }
@@ -532,7 +588,7 @@ UAnimMontage* UHeroCombat::PlayAnimation(UAnimSequence* Clip, float Duration)
 void UHeroCombat::StartAttack()
 {
     const float Now = GetWorld()->TimeSeconds;
-    const float AttackInterval = 1.f / FMath::Max(0.1f, Equipment->GetTotal()[EHeroStat::AttackSpeed]);
+    const float AttackInterval = 1.f / FMath::Max(0.1f, GetAttackSpeed());
     Swing = Queued;
     Queued = EHeroAbility::Empty;
     NextAttack = Now + AttackInterval;
@@ -544,7 +600,10 @@ void UHeroCombat::StartAttack()
     }
     if (Swing == EHeroAbility::PowerPunch)
     {
-        Energy -= PunchCost;
+        PunchMultiplier = bCounterattack ? 1.5f : bMomentum ? 1.4f : 1.f;
+        if (!bCounterattack) Energy -= PunchCost;
+        if (bMomentum) MomentumDefenseEnd = Now + 3.f;
+        bCounterattack = bMomentum = false;
         PlayAnimation(PunchClip, AttackInterval);
     }
     else
@@ -557,7 +616,6 @@ void UHeroCombat::StartAttack()
 void UHeroCombat::ResolveHit()
 {
     const EHeroAbility Attack = Swing;
-    Swing = EHeroAbility::Empty;
     APawn* Pawn = Controller->GetPawn();
     const FVector Origin = Pawn->GetActorLocation();
     FCollisionQueryParams Query;
@@ -598,12 +656,13 @@ void UHeroCombat::ResolveHit()
             && Hit.GetActor() != Enemy && (!Hit.GetActor() || !Hit.GetActor()->ActorHasTag(TEXT("Enemy")))) continue;
         const int32 Roll = bBasic ? FMath::RandRange(BasicDamageMin, BasicDamageMax)
                                   : FMath::RandRange(PunchDamageMin, PunchDamageMax);
-        bLanded |= HitEnemy(Enemy, Roll);
+        bLanded |= HitEnemy(Enemy, Roll, Attack);
     }
+    Swing = EHeroAbility::Empty;
     if (bLanded)
     {
         const FHeroStats& Stats = Equipment->GetTotal();
-        Health = FMath::Min(GetMaxHealth(), Health + Stats[EHeroStat::HealthOnHit]);
+        if (!IsUltimateActive()) Health = FMath::Min(GetMaxHealth(), Health + Stats[EHeroStat::HealthOnHit]);
         const float Recovery = Stats[EHeroStat::EnergyOnHit] - (bBasic ? 0.f : Equipment->GetBase()[EHeroStat::EnergyOnHit]);
         Energy = FMath::Min(GetMaxEnergy(), Energy + Recovery);
     }
@@ -613,15 +672,21 @@ void UHeroCombat::ResolveHit()
     }
 }
 
-bool UHeroCombat::HitEnemy(AActor* Enemy, float BaseDamage)
+bool UHeroCombat::HitEnemy(AActor* Enemy, float BaseDamage, EHeroAbility Ability, float Extra)
 {
     FDamageNumber Number;
     Number.Location = Enemy->GetActorLocation() + FVector(0,0,120);
     Number.Time = GetWorld()->TimeSeconds;
-    const float Damage = Equipment->RollDamage(BaseDamage, FMath::FRand(), FMath::FRand(),
-        &Number.bCritical, &Number.bBrutal);
+    const bool bForced = Ability == EHeroAbility::Storm && HasTalent(ERoachTalent::BrutalStorm);
+    const float Damage = Equipment->RollDamage(BaseDamage, bForced ? -1.f : FMath::FRand(), bForced ? -1.f : FMath::FRand(),
+        &Number.bCritical, &Number.bBrutal, IsUltimateActive() ? .15f : 0.f, DamageModifier(Ability, Enemy), Extra);
     Number.Damage = UGameplayStatics::ApplyDamage(Enemy, Damage, Controller, Controller->GetPawn(), nullptr);
     if (Number.Damage <= 0.f) return false;
+    if (Level >= 25 && Ability != EHeroAbility::Empty && Ability != EHeroAbility::Ultimate && Ability != EHeroAbility::Storm)
+    {
+        RelentlessStacks = FMath::Min(5, RelentlessStacks + 1);
+        RelentlessExpires = Number.Time + 3.f;
+    }
     for (int32 Attempt = 0; Attempt < 10; ++Attempt)
     {
         Number.Offset = FVector2D(FMath::FRandRange(-65.f,65.f), FMath::FRandRange(-30.f,20.f));
@@ -640,8 +705,11 @@ void UHeroCombat::Update(float DeltaTime)
     const float Now = GetWorld()->TimeSeconds;
     DamageNumbers.RemoveAll([Now](const FDamageNumber& Number) { return Now - Number.Time >= 1.2f; });
     if (Health <= 0.f) return;
+    Health = FMath::Min(Health, GetMaxHealth());
+    Energy = FMath::Min(GetMaxEnergy(), Energy + DeltaTime * Equipment->GetBonusAttribute(EHeroAttribute::Intelligence));
     UCharacterMovementComponent* Movement = Controller->GetCharacter()->GetCharacterMovement();
-    const float Speed = Equipment->GetTotal()[EHeroStat::MovementSpeed];
+    UpdatePowers(DeltaTime);
+    const float Speed = GetMovementSpeed();
     if (Movement->MaxWalkSpeed != Speed)
     {
         Movement->MaxWalkSpeed = Speed;
@@ -655,7 +723,7 @@ void UHeroCombat::Update(float DeltaTime)
         }
         else
         {
-            const float Age = Now - (ShieldExpires - ShieldDuration);
+            const float Age = Now - (ShieldExpires - ShieldDurationActive);
             ShieldGlow->SetScalarParameterValue(TEXT("Glow"), 1.f - 0.75f * FMath::SmoothStep(0.f, 0.5f, Age));
         }
     }
@@ -664,7 +732,7 @@ void UHeroCombat::Update(float DeltaTime)
         ++DashCharges;
         NextDashRecharge += DashRechargeSeconds;
     }
-    if (IsCharging()) return;
+    if (IsCharging() || IsStormActive()) return;
     if (IsDashing())
     {
         if (DashRemaining > 0.f) UpdateDash(DeltaTime);
@@ -684,7 +752,7 @@ void UHeroCombat::Update(float DeltaTime)
     {
         return;
     }
-    if (Queued == EHeroAbility::Empty && bPunchHeld && Energy >= PunchCost)
+    if (Queued == EHeroAbility::Empty && bPunchHeld && HasResources(EHeroAbility::PowerPunch))
     {
         Queued = EHeroAbility::PowerPunch;
     }
@@ -718,9 +786,10 @@ bool UHeroCombat::IsDashing() const
 
 bool UHeroCombat::HasResources(EHeroAbility Ability) const
 {
-    if (Ability == EHeroAbility::PowerPunch) return Energy >= PunchCost;
+    if (Ability == EHeroAbility::PowerPunch) return bCounterattack || Energy >= PunchCost;
     if (Ability == EHeroAbility::DashPunch) return Energy >= DashPunchCost;
-    return true;
+    if (Ability == EHeroAbility::Frenzy) return Energy > 0.f;
+    return Energy >= Power(Ability).Energy;
 }
 
 float UHeroCombat::GetChargeFraction() const
@@ -740,7 +809,7 @@ void UHeroCombat::PreviewDamageNumbers()
 
 void UHeroCombat::BeginDashPunch()
 {
-    if (!HasDashPunch() || Health <= 0 || IsCharging() || IsDashing()
+    if (!HasDashPunch() || Health <= 0 || IsCharging() || IsDashing() || IsStormActive()
         || !HasResources(EHeroAbility::DashPunch) || GetCooldownSeconds(EHeroAbility::DashPunch) > 0) return;
     Controller->StopMovement();
     CancelAttack();
@@ -779,13 +848,19 @@ void UHeroCombat::HitDashPath(const FVector& Start, const FVector& End)
         if (GetWorld()->LineTraceSingleByChannel(Obstacle, Hit.Location, Enemy->GetActorLocation(), ECC_Visibility, Query)
             && Obstacle.GetActor() != Enemy && (!Obstacle.GetActor() || !Obstacle.GetActor()->ActorHasTag(TEXT("Enemy")))) continue;
         DashHits.Add(Enemy);
-        HitEnemy(Enemy, DashPunchDamage);
+        if (HitEnemy(Enemy, DashPunchDamage, EHeroAbility::DashPunch))
+        {
+            if (HasTalent(ERoachTalent::Slipstream) && DashHits.Num() == 1)
+                ApplyShield(GetMaxHealth() * .1f,3.f);
+            if (HasTalent(ERoachTalent::Intercept))
+                if (auto* Knight = Cast<ATrainingKnight>(Enemy)) Knight->Taunt(3.f);
+        }
     }
 }
 
 void UHeroCombat::Dash(const FVector& Direction)
 {
-    if (DashCharges <= 0 || IsCharging() || IsDashing() || Direction.IsNearlyZero(0.01) || Health <= 0.f)
+    if (DashCharges <= 0 || IsCharging() || IsDashing() || IsStormActive() || Direction.IsNearlyZero(0.01) || Health <= 0.f)
     {
         return;
     }
@@ -798,6 +873,7 @@ void UHeroCombat::Dash(const FVector& Direction)
         NextDashRecharge = GetWorld()->TimeSeconds + DashRechargeSeconds;
     }
     --DashCharges;
+    bMomentum = HasTalent(ERoachTalent::Momentum);
     Controller->GetPawn()->SetActorRotation(DashDirection.Rotation());
     DashMontage = PlayAnimation(DashClip, DashDuration);
 }
@@ -850,8 +926,7 @@ float UHeroCombat::GetCooldownSeconds(EHeroAbility Ability) const
     {
         return DashCharges == 0 ? FMath::Max(0.f, NextDashRecharge - Now) : 0.f;
     }
-    // NextAttack gates all melee swings and is not an individual ability cooldown.
-    return 0.f;
+    return FMath::Max(0.f, ReadyTimes[int32(Ability)] - Now);
 }
 
 float UHeroCombat::GetWaveProgress() const
