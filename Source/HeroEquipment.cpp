@@ -35,6 +35,12 @@ const TCHAR* UHeroEquipment::StatName(EHeroStat Stat)
     return Names[static_cast<int32>(Stat)];
 }
 
+const TCHAR* UHeroEquipment::AttributeName(EHeroAttribute Attribute)
+{
+    static const TCHAR* Names[] = {TEXT("Constitution"), TEXT("Strength"), TEXT("Dexterity"), TEXT("Speed"), TEXT("Power"), TEXT("Intelligence")};
+    return Names[static_cast<int32>(Attribute)];
+}
+
 FLinearColor UHeroEquipment::QualityColor(EGearQuality Quality)
 {
     static const FLinearColor Colors[] = {
@@ -81,6 +87,12 @@ FString FHeroGear::GetName() const
 void UHeroEquipment::Initialize(FSubsystemCollectionBase& Collection)
 {
     Super::Initialize(Collection);
+    Attributes[static_cast<int32>(EHeroAttribute::Constitution)] = 3;
+    Attributes[static_cast<int32>(EHeroAttribute::Strength)] = 2;
+    Attributes[static_cast<int32>(EHeroAttribute::Dexterity)] = 2;
+    Attributes[static_cast<int32>(EHeroAttribute::Speed)] = 3;
+    Attributes[static_cast<int32>(EHeroAttribute::Power)] = 1;
+    Attributes[static_cast<int32>(EHeroAttribute::Intelligence)] = 1;
     Base[EHeroStat::WeaponDamage] = WeaponDamage;
     Base[EHeroStat::CritChance] = CriticalChance;
     Base[EHeroStat::CritDamage] = CriticalDamage;
@@ -114,6 +126,7 @@ FHeroGear UHeroEquipment::RollGear(EGearSlot Slot, EGearQuality Quality, int32 L
     Result.Slot = Slot;
     Result.Quality = Quality;
     Result.ItemLevel = FMath::Max(1, Level);
+    Result.BlingValue = 1 + Result.ItemLevel - 1 + static_cast<int32>(Quality);
     Result.SetName = SetName;
     TArray<EHeroStat> Pool;
     for (int32 Index = 0; Index < StatCount; ++Index) Pool.Add(static_cast<EHeroStat>(Index));
@@ -133,6 +146,12 @@ FHeroGear UHeroEquipment::RollGear(EGearSlot Slot, EGearQuality Quality, int32 L
         Result.Bonuses.Add({Stat, Value});
     }
     return Result;
+}
+
+float UHeroEquipment::GetPreferredDamageMultiplier() const
+{
+    const float Preferred = static_cast<float>(Attributes[static_cast<int32>(EHeroAttribute::Constitution)] + Attributes[static_cast<int32>(EHeroAttribute::Speed)]);
+    return 1.f + Preferred * 0.05f;
 }
 
 int32 UHeroEquipment::GetSetCount(FName Name) const

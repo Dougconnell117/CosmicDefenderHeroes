@@ -27,7 +27,7 @@
 - **Target platform:** Windows PC first
 - **Source-control host:** GitHub — Dougconnell117/CosmicDefenderHeroes
 - **Initial level structure:** Separate Main Base and Training Room Unreal levels connected by portals.
-- **Persistence:** Session-only during the first slice. Permanent save/load is deferred.
+- **Persistence:** Milestone 5 adds permanent local save/load for progression, inventory, gear, attributes, quest state, and Blings. The player can reset progression from the menu.
 
 ## 4. First playable slice
 

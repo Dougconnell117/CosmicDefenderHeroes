@@ -12,6 +12,11 @@ enum class EHeroStat : uint8
     BrutalRating, BrutalDamage, DodgeRating, DefenseRating, DeflectRating, Count
 };
 
+enum class EHeroAttribute : uint8
+{
+    Constitution, Strength, Dexterity, Speed, Power, Intelligence, Count
+};
+
 enum class EGearSlot : uint8 { Weapon, Head, Chest, Belt, Boots, Trinket, Count };
 enum class EGearQuality : uint8 { Common, Uncommon, Rare, Superior, Epic, Legendary, Count };
 
@@ -33,6 +38,7 @@ struct FHeroGear
     EGearSlot Slot = EGearSlot::Weapon;
     EGearQuality Quality = EGearQuality::Common;
     int32 ItemLevel = 1;
+    int32 BlingValue = 1;
     FName SetName;
     TArray<FGearBonus> Bonuses;
     FString GetName() const;
@@ -50,6 +56,8 @@ public:
     virtual void Initialize(FSubsystemCollectionBase& Collection) override;
     const FHeroStats& GetBase() const { return Base; }
     const FHeroStats& GetTotal() const { return Total; }
+    int32 GetAttribute(EHeroAttribute Attribute) const { return Attributes[static_cast<int32>(Attribute)]; }
+    float GetPreferredDamageMultiplier() const;
     FHeroStats Preview(const FHeroGear& Candidate) const;
     const TArray<FHeroGear>& GetBag() const { return Bag; }
     const TArray<FHeroGear>& GetWorn() const { return Worn; }
@@ -69,6 +77,7 @@ public:
     static const TCHAR* StatName(EHeroStat Stat);
     static FLinearColor QualityColor(EGearQuality Quality);
     static FString FormatStat(EHeroStat Stat, float Value);
+    static const TCHAR* AttributeName(EHeroAttribute Attribute);
     bool ShieldFirst() const { return bShieldFirst; }
 
 private:
@@ -110,6 +119,7 @@ private:
     bool bShieldFirst = false;
     FHeroStats Base;
     FHeroStats Total;
+    int32 Attributes[static_cast<int32>(EHeroAttribute::Count)]{};
     UPROPERTY()
     TArray<TObjectPtr<UTexture2D>> Icons;
     TArray<FHeroGear> Stock;
