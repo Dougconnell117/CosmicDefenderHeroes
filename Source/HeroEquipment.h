@@ -52,6 +52,10 @@ class UHeroEquipment : public ULocalPlayerSubsystem
 
 public:
     UHeroEquipment();
+    enum class EQuest { Available, Accepted, Ready, Complete };
+    EQuest TrainingQuest = EQuest::Available;
+    int32 HeroLevel = 1;
+    float XP = 0.f;
     UTexture2D* GetIcon(EGearSlot Slot) const;
     virtual void Initialize(FSubsystemCollectionBase& Collection) override;
     const FHeroStats& GetBase() const { return Base; }

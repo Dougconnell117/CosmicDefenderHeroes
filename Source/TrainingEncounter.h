@@ -57,6 +57,19 @@ public:
 };
 
 UCLASS()
+class AQuestTerminal : public ATrainingLoot
+{
+    GENERATED_BODY()
+public:
+    AQuestTerminal();
+    virtual void Collect(UHeroEquipment& Equipment) override;
+    void Refresh(const UHeroEquipment& Equipment);
+private:
+    UPROPERTY()
+    TObjectPtr<class UTextRenderComponent> Display;
+};
+
+UCLASS()
 class ATrainingBling : public ATrainingLoot
 {
     GENERATED_BODY()

@@ -337,13 +337,16 @@ void APortalPlayerController::MoveToCursor()
         return;
     }
     // While steering, aim through a card rather than treating it as the destination.
-    if (Cast<ATrainingLoot>(Hit.GetActor()))
+    FCollisionQueryParams Query;
+    Query.AddIgnoredActor(GetPawn());
+    const FVector Start = Hit.TraceStart;
+    const FVector End = Hit.TraceEnd;
+    while (Cast<ATrainingLoot>(Hit.GetActor()))
     {
-        FCollisionQueryParams Query;
-        Query.AddIgnoredActor(GetPawn());
         Query.AddIgnoredActor(Hit.GetActor());
-        if (!GetWorld()->LineTraceSingleByChannel(Hit, Hit.TraceStart, Hit.TraceEnd, ECC_Visibility, Query)) return;
+        if (!GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Query)) return;
     }
+    if (Cast<ALevelPortal>(Hit.GetActor())) return;
     if (!Nav->ProjectPointToNavigation(Hit.ImpactPoint, Goal, FVector(200, 200, 250), &GetNavAgentPropertiesRef())) return;
     if (!LastDestination.Equals(Goal.Location, 10.f) || !IsFollowingAPath())
     {

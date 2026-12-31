@@ -52,6 +52,7 @@ class ALevelPortal : public AActor
 
 public:
     void Activate(APlayerController* Player);
+    void SpawnBossExit(const FVector& Location);
 
 protected:
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;

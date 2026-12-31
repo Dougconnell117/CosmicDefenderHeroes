@@ -122,6 +122,15 @@ void UHeroCombat::Initialize(APortalPlayerController* Owner)
 {
     Controller = Owner;
     Equipment = Owner->GetLocalPlayer()->GetSubsystem<UHeroEquipment>();
+    Level = Equipment->HeroLevel;
+    XP = Equipment->XP;
+    LevelProgress = Level == 60 ? 1.f : XP / GetXPRequired();
+    if (UGameplayStatics::GetCurrentLevelName(this) == TEXT("MainBase"))
+    {
+        const FVector Position = Owner->GetCharacter()->GetActorLocation() + FVector(0, 220, 0);
+        if (auto* Terminal = GetWorld()->SpawnActor<AQuestTerminal>(Position, FRotator(0, 225, 0)))
+            Terminal->Refresh(*Equipment);
+    }
     Energy = MaxEnergy;
     if (ShieldMaterial)
     {
@@ -309,7 +318,9 @@ void UHeroCombat::AddXP(float Amount)
         XP -= GetXPRequired();
         ++Level;
     }
-    LevelProgress = FMath::Clamp(XP / GetXPRequired(), 0.f, 1.f);
+    Equipment->HeroLevel = Level;
+    Equipment->XP = XP;
+    LevelProgress = Level == 60 ? 1.f : FMath::Clamp(XP / GetXPRequired(), 0.f, 1.f);
 }
 
 FString UHeroCombat::GetBasicDamageRange() const

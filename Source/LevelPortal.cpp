@@ -16,6 +16,16 @@ IMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, CosmicDefenderHeroes, "Cos
 
 #define LOCTEXT_NAMESPACE "LevelPortal"
 
+void ALevelPortal::SpawnBossExit(const FVector& Location)
+{
+    auto* Exit = GetWorld()->SpawnActor<ALevelPortal>(GetClass(), Location, GetActorRotation());
+    if (!Exit) return;
+    if (auto* Route = FindFProperty<FStrProperty>(GetClass(), TEXT("DestinationLevel")))
+        Route->SetPropertyValue_InContainer(Exit, TEXT("/Game/Levels/MainBase"));
+    if (auto* Tag = FindFProperty<FNameProperty>(GetClass(), TEXT("DestinationSpawnTag")))
+        Tag->SetPropertyValue_InContainer(Exit, Tag->GetPropertyValue_InContainer(this));
+}
+
 void ALevelPortal::Activate(APlayerController* Player)
 {
     if (bTravelling || Confirmation)

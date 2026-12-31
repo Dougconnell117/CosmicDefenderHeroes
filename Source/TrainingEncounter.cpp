@@ -7,6 +7,7 @@
 #include "Animation/AnimNodeBase.h"
 #include "Animation/AnimationPoseData.h"
 #include "Components/BoxComponent.h"
+#include "Components/TextRenderComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
@@ -92,7 +93,8 @@ ATrainingLaserGrid::ATrainingLaserGrid()
     SetRootComponent(Blocker);
     Blocker->SetBoxExtent(FVector(15, 270, 140));
     Blocker->SetCollisionProfileName(TEXT("BlockAllDynamic"));
-    Blocker->SetCanEverAffectNavigation(true);
+    // Keep the baked route through the doorway intact when the grid disappears.
+    Blocker->SetCanEverAffectNavigation(false);
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder"));
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> Core(TEXT("/Game/Characters/Knights/M_Beam"));
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> Glow(TEXT("/Game/Characters/Knights/M_LaserHalo"));
@@ -159,6 +161,65 @@ void ATrainingDrop::Tick(float DeltaSeconds)
         SetActorEnableCollision(true);
         if (!IsA<ATrainingXP>()) SetActorTickEnabled(false);
     }
+}
+
+AQuestTerminal::AQuestTerminal()
+{
+    InitialLifeSpan = 0;
+    CastChecked<UBoxComponent>(GetRootComponent())->SetBoxExtent(FVector(45, 65, 105));
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube"));
+    auto Panel = [&](const TCHAR* Name, FVector Offset, FVector Scale)
+    {
+        auto* Mesh = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+        Mesh->SetupAttachment(GetRootComponent());
+        Mesh->SetStaticMesh(Cube.Object);
+        Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Mesh->SetRelativeLocation(Offset);
+        Mesh->SetRelativeScale3D(Scale);
+    };
+    Panel(TEXT("Base"), FVector(0,0,-85), FVector(.8,1,.15));
+    Panel(TEXT("Podium"), FVector(0,0,-42), FVector(.45,.65,.8));
+    Panel(TEXT("Screen"), FVector(0,0,30), FVector(.18,1.2,.64));
+    Display = CreateDefaultSubobject<UTextRenderComponent>(TEXT("Quest"));
+    Display->SetupAttachment(GetRootComponent());
+    Display->SetRelativeLocation(FVector(12,0,75));
+    Display->SetRelativeRotation(FRotator(45,0,0));
+    Display->SetHorizontalAlignment(EHorizTextAligment::EHTA_Center);
+    Display->SetWorldSize(19);
+    Display->SetTextRenderColor(FColor::Cyan);
+}
+
+void AQuestTerminal::Refresh(const UHeroEquipment& Equipment)
+{
+    using Quest = UHeroEquipment::EQuest;
+    const bool bBase = UGameplayStatics::GetCurrentLevelName(this) == TEXT("MainBase");
+    const TCHAR* Label = TEXT("Complete the Training Room\nClick to accept");
+    switch (Equipment.TrainingQuest)
+    {
+        case Quest::Accepted: Label = TEXT("Defeat the final knight"); break;
+        case Quest::Ready: Label = bBase ? TEXT("Turn in at the boss room") : TEXT("Click to claim 1,500 XP"); break;
+        case Quest::Complete: Label = TEXT("Complete  +1,500 XP"); break;
+        default: if (!bBase) Label = TEXT("Accept quest in Main Base"); break;
+    }
+    Display->SetText(FText::FromString(Label));
+}
+
+void AQuestTerminal::Collect(UHeroEquipment& Equipment)
+{
+    using Quest = UHeroEquipment::EQuest;
+    if (UGameplayStatics::GetCurrentLevelName(this) == TEXT("MainBase"))
+    {
+        if (Equipment.TrainingQuest == Quest::Available) Equipment.TrainingQuest = Quest::Accepted;
+    }
+    else if (Equipment.TrainingQuest == Quest::Ready)
+    {
+        if (auto* Player = Cast<APortalPlayerController>(GetWorld()->GetFirstPlayerController()))
+        {
+            Equipment.TrainingQuest = Quest::Complete;
+            Player->GetCombat()->AddXP(1500);
+        }
+    }
+    Refresh(Equipment);
 }
 
 ATrainingLoot::ATrainingLoot()
@@ -585,6 +646,19 @@ void ATrainingKnight::Defeat()
     Play(Death, false);
     SetLifeSpan(Death ? Death->GetPlayLength() + 0.4f : 1.f);
     if (Grid.IsValid()) Grid->Open();
+    if (Tier.Name == TEXT("Villain") && Player.IsValid())
+    {
+        auto* Equipment = Player->GetCombat()->GetEquipment();
+        using Quest = UHeroEquipment::EQuest;
+        if (Equipment->TrainingQuest == Quest::Accepted) Equipment->TrainingQuest = Quest::Ready;
+        for (TActorIterator<ALevelPortal> It(GetWorld()); It; ++It)
+        {
+            It->SpawnBossExit(FVector(3250, 180, 110));
+            break;
+        }
+        if (auto* Terminal = GetWorld()->SpawnActor<AQuestTerminal>(FVector(3250,-180,96), FRotator(0,225,0)))
+            Terminal->Refresh(*Equipment);
+    }
     const FVector LaunchPoint = GetActorLocation() + FVector(0, 0, 32);
     FActorSpawnParameters Spawn;
     Spawn.bDeferConstruction = true;
