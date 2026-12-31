@@ -61,6 +61,8 @@ public:
     enum class EQuest { Available, Accepted, Ready, Complete };
     EQuest TrainingQuest = EQuest::Available;
     int32 HeroLevel = 1;
+    TArray<uint8> Loadout;
+    void RefreshStock();
     float XP = 0.f;
     UTexture2D* GetIcon(EGearSlot Slot) const;
     virtual void Initialize(FSubsystemCollectionBase& Collection) override;
@@ -74,7 +76,7 @@ public:
     const TArray<FHeroGear>& GetStock() const { return Stock; }
     int32 GetSetCount(FName Name) const;
     float RatingFraction(EHeroStat Stat) const;
-    float RollDamage(float Damage, float CritRoll, float BrutalRoll) const;
+    float RollDamage(float Damage, float CritRoll, float BrutalRoll, bool* Critical = nullptr, bool* Brutal = nullptr) const;
     void TakeStock(int32 Index);
     void AddGear(const FHeroGear& Item);
     void CollectBling() { ++Blings; SaveProgress(); }

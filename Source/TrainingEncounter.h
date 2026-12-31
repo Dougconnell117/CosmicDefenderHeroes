@@ -170,6 +170,7 @@ public:
     float GetDamageTimeLeft() const;
     bool IsWindingUp() const { return StrikeAt > 0.f; }
     bool IsReturning() const { return bReturning; }
+    bool IsEngaged() const { return bEngaged && Health > 0.f; }
     const TArray<FText>& GetAffixes() const { return Affixes; }
 
 private:

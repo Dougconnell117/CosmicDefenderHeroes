@@ -8,6 +8,7 @@
 
 #include "Framework/Application/SlateApplication.h"
 #include "Fonts/FontMeasure.h"
+#include "Fonts/CompositeFont.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/SLeafWidget.h"
@@ -24,8 +25,10 @@ public:
         Controller = Args._Controller;
         SetVisibility(EVisibility::HitTestInvisible);
         const UHeroCombat& Combat = *Controller->GetCombat();
-        for (const FHeroSlot& Slot : Combat.GetSlots())
+        for (EHeroAbility Ability : {EHeroAbility::Basic, EHeroAbility::PowerPunch, EHeroAbility::Shield, EHeroAbility::Dash, EHeroAbility::DashPunch})
         {
+            FHeroSlot Slot;
+            Slot.Ability = Ability;
             if (UTexture2D* Texture = Combat.GetSlotIcon(Slot))
             {
                 FSlateBrush& Brush = Icons.Add(Texture);
@@ -106,6 +109,10 @@ public:
             FSlateDrawElement::MakeBox(Out, Layer + 1, Rect(X + 6, 19, 42, 42), Icon,
                 ESlateDrawEffect::None, FLinearColor(1.f, 1.f, 1.f, bDim ? 0.6f : 1.f));
             DrawCountdown(X + 27, Seconds, 15);
+            if (Slot.Ability == EHeroAbility::DashPunch)
+            {
+                Box(X + 5, 56, 44, 4, FLinearColor(1.f,.38f,.04f));
+            }
             if (Slot.Ability == EHeroAbility::Dash)
             {
                 const int32 MaxCharges = Combat.GetMaxDashCharges();
@@ -160,14 +167,20 @@ public:
             FSlateDrawElement::MakeLines(Out, Layer + 2, Rect(X,-16,120,120), MoveTemp(Arc),
                 ESlateDrawEffect::None, Color, true, 12 * Scale);
         };
-        DrawRing(0, Combat.GetHealth(), UHeroCombat::MaxHealth, FLinearColor(0.85f, 0.06f, 0.08f), false);
-        DrawRing(640, Combat.GetEnergy(), UHeroCombat::MaxEnergy,
+        DrawRing(0, Combat.GetHealth(), Combat.GetMaxHealth(), FLinearColor(0.85f, 0.06f, 0.08f), false);
+        DrawRing(640, Combat.GetEnergy(), Combat.GetMaxEnergy(),
             Combat.IsEnergyFlashing() ? FLinearColor::Red : FLinearColor(0.05f, 0.65f, 1.f), Combat.IsEnergyFlashing());
         const float Shield = Combat.GetShieldPoints();
+        if (Combat.IsCharging())
+        {
+            const float Y = Shield > 0.f ? -28.f : -14.f;
+            Box(140, Y, 476, 7, Panel);
+            Box(141, Y + 1, 474 * Combat.GetChargeFraction(), 5, FLinearColor(1.f,.38f,.04f));
+        }
         if (Shield > 0.f)
         {
             Box(140, -18, 476, 11, Panel);
-            Box(141, -17, 474 * Shield / UHeroCombat::ShieldCapacity, 9, FLinearColor(0.65f, 0.31f, 0.055f));
+            Box(141, -17, 474 * Shield / Combat.GetShieldCapacity(), 9, FLinearColor(0.65f, 0.31f, 0.055f));
         }
         const float Progress = Combat.GetWaveProgress();
         if (Progress < 1.f)
@@ -233,14 +246,30 @@ public:
             {
                 EnemyBar(Enemy.GetHealth(), Maximum, Name, Color, &Enemy == Hovered ? 1.f : 0.5f, Affixes);
             }
-            if (DamageTime <= 0.f) return;
-            FVector2D Screen;
-            if (!Controller->ProjectWorldLocationToScreen(Enemy.GetActorLocation() + FVector(0,0,120), Screen)) return;
-            const FVector2D Anchor = Geometry.AbsoluteToLocal(Geometry.LocalToAbsolute(FVector2D::ZeroVector) + Screen);
-            const float X = (Anchor.X - Origin.X) / Scale - 50;
-            const float Y = (Anchor.Y - Origin.Y) / Scale;
-            Label(X + 38, Y - 60 + 25 * DamageTime, *FString::Printf(TEXT("-%d"), FMath::RoundToInt(Enemy.GetLastDamage())));
         };
+        for (const FDamageNumber& Number : Combat.GetDamageNumbers())
+        {
+            FVector2D Screen;
+            if (!Controller->ProjectWorldLocationToScreen(Number.Location, Screen)) continue;
+            const float Age = FMath::Clamp((Controller->GetWorld()->TimeSeconds - Number.Time) / 1.2f, 0.f, 1.f);
+            const FVector2D Anchor = Geometry.AbsoluteToLocal(Geometry.LocalToAbsolute(FVector2D::ZeroVector) + Screen);
+            const FVector2D Position = Anchor + (Number.Offset - FVector2D(0, 35 + 60 * Age)) * Scale;
+            const FString Value = FString::FromInt(FMath::RoundToInt(Number.Damage));
+            const float FontSize = Number.bBrutal ? 34.f : Number.bCritical ? 29.f : 21.f;
+            const float Alpha = 1.f - FMath::SmoothStep(.45f, 1.f, Age);
+            static const auto DamageFace = MakeShared<FCompositeFont>(NAME_None,
+                FPaths::EngineContentDir() / TEXT("Slate/Fonts/Roboto-BlackItalic.ttf"),
+                EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
+            FSlateFontInfo Font(DamageFace, FontSize * Scale);
+            Font.OutlineSettings.OutlineSize = 2;
+            Font.OutlineSettings.OutlineColor = FLinearColor(0,0,0,Alpha);
+            const FVector2D Extent = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Value, Font);
+            const FLinearColor Tint = Number.bBrutal ? FLinearColor(1,.013f,.018f) :
+                Number.bCritical ? FLinearColor(1,.25f,.005f) : FLinearColor::White;
+            FSlateDrawElement::MakeText(Out, Layer + 3, Geometry.ToPaintGeometry(FVector2f(Extent),
+                FSlateLayoutTransform(FVector2f(Position - Extent * .5))), Value, Font,
+                ESlateDrawEffect::None, Tint.CopyWithNewOpacity(Alpha));
+        }
         for (int32 Pass = 0; Pass < 2; ++Pass)
         {
             for (TActorIterator<ATrainingKnight> It(Controller->GetWorld()); It; ++It)
@@ -255,7 +284,7 @@ public:
                 DrawTarget(**It, ATrainingTarget::MaxHealth, TEXT("Dummy"), FLinearColor::White, nullptr);
             }
         }
-        return Layer + 2;
+        return Layer + 3;
     }
 
 private:

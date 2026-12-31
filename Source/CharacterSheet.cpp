@@ -65,6 +65,19 @@ public:
                     .OnMouseButtonUp_Lambda([](const FGeometry&, const FPointerEvent&) { return FReply::Handled(); })
                     [
                         SAssignNew(Canvas,SConstraintCanvas)
+                        + SConstraintCanvas::Slot().Alignment(FVector2D::ZeroVector).Offset(FMargin(180,22,150,44))
+                        [
+                            SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+                            .BorderBackgroundColor(FLinearColor::FromSRGBColor(FColor(18,23,29)))
+                            .VAlign(VAlign_Center).HAlign(HAlign_Center)
+                            [
+                                SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold", 15))
+                                .ColorAndOpacity(Muted).Text_Lambda([this]
+                                {
+                                    return FText::FromString(FString::Printf(TEXT("LEVEL  %d"), Equipment.IsValid() ? Equipment->HeroLevel : 1));
+                                })
+                            ]
+                        ]
                         + SConstraintCanvas::Slot().Alignment(FVector2D::ZeroVector).Offset(FMargin(686,18,110,48))
                         [
                             SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder").IsFocusable(false)

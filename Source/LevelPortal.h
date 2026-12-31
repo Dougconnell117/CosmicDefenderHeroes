@@ -17,6 +17,7 @@ public:
     class UHeroCombat* GetCombat() const { return Combat; }
     bool IsSheetOpen() const { return CharacterSheet.IsValid(); }
     void ToggleCharacterSheet();
+    void TogglePowers();
     void ShowRespawn();
 
 protected:
@@ -30,6 +31,7 @@ private:
     TWeakObjectPtr<class USpringArmComponent> CameraArm;
     TSharedPtr<class SWidget> HeroHUD;
     TSharedPtr<class SWidget> CharacterSheet;
+    TSharedPtr<class SWidget> Powers;
     TSharedPtr<class SWidget> RespawnPrompt;
     FTransform RespawnPoint;
     float RespawnAt = 0.f;

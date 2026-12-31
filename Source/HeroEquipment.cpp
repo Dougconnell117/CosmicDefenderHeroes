@@ -118,17 +118,23 @@ void UHeroEquipment::Initialize(FSubsystemCollectionBase& Collection)
     Base[EHeroStat::DeflectRating] = DeflectRating;
     Total = Base;
     LoadProgress();
+    RefreshStock();
+}
+
+void UHeroEquipment::RefreshStock()
+{
+    Stock.Reset();
     for (int32 Slot = 0; Slot < SlotCount; ++Slot)
     {
         for (int32 Quality = 0; Quality < QualityCount; ++Quality)
         {
             const auto Grade = static_cast<EGearQuality>(Quality);
-            Stock.Add(RollGear(static_cast<EGearSlot>(Slot), Grade, 1));
+            Stock.Add(RollGear(static_cast<EGearSlot>(Slot), Grade, HeroLevel));
         }
     }
     for (int32 Slot = 0; Slot < SlotCount; ++Slot)
     {
-        Stock.Add(RollGear(static_cast<EGearSlot>(Slot), EGearQuality::Rare, 1, TrialSet));
+        Stock.Add(RollGear(static_cast<EGearSlot>(Slot), EGearQuality::Rare, HeroLevel, TrialSet));
     }
 }
 
@@ -155,7 +161,7 @@ FHeroGear UHeroEquipment::RollGear(EGearSlot Slot, EGearQuality Quality, int32 L
         }
         Pool.RemoveSingle(Stat);
         static constexpr float Units[] = {1.f, 0.5f, 2.f, 0.025f, 5.f, 1.f, 1.f, 10.f, 3.f, 10.f, 10.f, 10.f};
-        const float Value = Units[static_cast<int32>(Stat)] * FMath::RandRange(1, 3) * (1.f + 0.1f * (Result.ItemLevel - 1));
+        const float Value = Units[static_cast<int32>(Stat)] * FMath::RandRange(1, 3) * (1.f + 0.15f * (Result.ItemLevel - 1));
         Result.Bonuses.Add({Stat, Value});
     }
     return Result;
@@ -200,17 +206,18 @@ namespace
     constexpr const TCHAR* SaveSlot = TEXT("RoachProgress");
     struct FProgress
     {
-        int32 Version = 2;
+        int32 Version = 3;
         int32 Level = 1;
         float XP = 0;
         int32 Blings = 0;
         uint8 Quest = 0;
         TArray<FHeroGear> Bag, Worn;
+        TArray<uint8> Loadout;
 
         bool Serialize(FArchive& Ar)
         {
             Ar << Version << Level << XP << Blings << Quest;
-            if (Ar.IsError() || (Version != 1 && Version != 2) || Level < 1 || Level > 60 || !FMath::IsFinite(XP)
+            if (Ar.IsError() || Version < 1 || Version > 3 || Level < 1 || Level > 60 || !FMath::IsFinite(XP)
                 || XP < 0 || Blings < 0 || Quest > 3) return false;
             for (auto* Items : {&Bag, &Worn})
             {
@@ -251,6 +258,18 @@ namespace
                     }
                 }
             }
+            if (Version >= 3)
+            {
+                int32 Count = Loadout.Num();
+                Ar << Count;
+                if (Count != 0 && Count != 8) return false;
+                Loadout.SetNum(Count);
+                for (uint8& Ability : Loadout)
+                {
+                    Ar << Ability;
+                    if (Ability > 5) return false;
+                }
+            }
             return !Ar.IsError();
         }
     };
@@ -258,7 +277,8 @@ namespace
 
 void UHeroEquipment::SaveProgress() const
 {
-    FProgress Data{2, HeroLevel, XP, Blings, uint8(TrainingQuest), Bag, Worn};
+    if (FParse::Param(FCommandLine::Get(), TEXT("CombatPreview"))) return;
+    FProgress Data{3, HeroLevel, XP, Blings, uint8(TrainingQuest), Bag, Worn, Loadout};
     TArray<uint8> Bytes;
     FMemoryWriter Writer(Bytes);
     if (!Data.Serialize(Writer) || !UGameplayStatics::SaveDataToSlot(Bytes, SaveSlot, 0))
@@ -278,12 +298,15 @@ void UHeroEquipment::LoadProgress()
     TrainingQuest = EQuest(Data.Quest);
     Bag = MoveTemp(Data.Bag);
     Worn = MoveTemp(Data.Worn);
+    Loadout = MoveTemp(Data.Loadout);
     Recalculate();
 }
 
 void UHeroEquipment::ResetProgress()
 {
     HeroLevel = 1;
+    Loadout.Reset();
+    RefreshStock();
     XP = 0;
     Blings = 0;
     TrainingQuest = EQuest::Available;
@@ -354,10 +377,13 @@ float UHeroEquipment::RatingFraction(EHeroStat Stat) const
     return Rating / (Rating + FMath::Max(1.f, Curve));
 }
 
-float UHeroEquipment::RollDamage(float Damage, float CritRoll, float BrutalRoll) const
+float UHeroEquipment::RollDamage(float Damage, float CritRoll, float BrutalRoll, bool* Critical, bool* Brutal) const
 {
     const float Hit = Damage + Total[EHeroStat::WeaponDamage];
-    if (CritRoll >= Total[EHeroStat::CritChance] / 100.f) return Hit;
-    const bool bBrutal = BrutalRoll < RatingFraction(EHeroStat::BrutalRating);
+    const bool bCritical = CritRoll < Total[EHeroStat::CritChance] / 100.f;
+    const bool bBrutal = bCritical && BrutalRoll < RatingFraction(EHeroStat::BrutalRating);
+    if (Critical) *Critical = bCritical;
+    if (Brutal) *Brutal = bBrutal;
+    if (!bCritical) return Hit;
     return Hit * Total[bBrutal ? EHeroStat::BrutalDamage : EHeroStat::CritDamage] / 100.f;
 }

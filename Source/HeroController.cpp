@@ -18,6 +18,7 @@
 
 TSharedRef<SWidget> CreateHeroHUD(APortalPlayerController* Controller);
 TSharedRef<SWidget> CreateCharacterSheet(APortalPlayerController* Controller);
+TSharedRef<SWidget> CreatePowers(APortalPlayerController* Controller);
 
 APortalPlayerController::APortalPlayerController()
 {
@@ -57,6 +58,7 @@ void APortalPlayerController::BeginPlay()
 
 void APortalPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 {
+    if (Powers) TogglePowers();
     if (CharacterSheet) ToggleCharacterSheet();
     if (RespawnPrompt && GetWorld()->GetGameViewport())
         GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(RespawnPrompt.ToSharedRef());
@@ -71,6 +73,7 @@ void APortalPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 
 void APortalPlayerController::ShowRespawn()
 {
+    if (Powers) TogglePowers();
     if (CharacterSheet) ToggleCharacterSheet();
     RespawnAt = GetWorld()->TimeSeconds + 30.f;
     PendingLoot.Reset();
@@ -111,8 +114,24 @@ void APortalPlayerController::ConfirmRespawn()
     RespawnPrompt.Reset();
 }
 
+void APortalPlayerController::TogglePowers()
+{
+    auto* Viewport = GetWorld()->GetGameViewport();
+    if (!Viewport) return;
+    if (Powers)
+    {
+        Viewport->RemoveViewportWidgetContent(Powers.ToSharedRef());
+        Powers.Reset();
+        return;
+    }
+    if (CharacterSheet) ToggleCharacterSheet();
+    Powers = CreatePowers(this);
+    Viewport->AddViewportWidgetContent(Powers.ToSharedRef(), 10);
+}
+
 void APortalPlayerController::ToggleCharacterSheet()
 {
+    if (Powers) TogglePowers();
     UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
     if (!Viewport) return;
     if (CharacterSheet)
@@ -132,6 +151,16 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
         if (Params.Key == EKeys::Enter && Params.Event == IE_Pressed) ConfirmRespawn();
         return true;
     }
+    if (Combat->IsCombatPreview() && Params.Key == EKeys::F8)
+    {
+        if (Params.Event == IE_Pressed) Combat->PreviewDamageNumbers();
+        return true;
+    }
+    if (Params.Key == EKeys::P)
+    {
+        if (Params.Event == IE_Pressed) TogglePowers();
+        return true;
+    }
     if (Params.Key == EKeys::C)
     {
         if (Params.Event == IE_Pressed) ToggleCharacterSheet();
@@ -143,6 +172,35 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
         return true;
     }
     const EHeroAbility Ability = Combat->AbilityForKey(Params.Key);
+    if (Powers && Params.Key.IsMouseButton() && Params.Event != IE_Released) return true;
+    if (Ability == EHeroAbility::DashPunch)
+    {
+        if (Params.Event == IE_Pressed || Params.Event == IE_DoubleClick)
+        {
+            Combat->BeginDashPunch();
+            if (Combat->IsCharging())
+            {
+                PendingLoot.Reset();
+                bMovingByClick = bResumeClick = false;
+            }
+        }
+        else if (Params.Event == IE_Released && Combat->IsCharging())
+        {
+            FHitResult Aim;
+            FVector Direction = FVector::ZeroVector;
+            if (GetHitResultUnderCursor(ECC_Visibility, true, Aim))
+                Direction = Aim.ImpactPoint - GetPawn()->GetActorLocation();
+            else
+            {
+                FVector Origin, Ray;
+                if (DeprojectMousePositionToWorld(Origin, Ray) && !FMath::IsNearlyZero(Ray.Z))
+                    Direction = Origin + Ray * ((GetPawn()->GetActorLocation().Z - Origin.Z) / Ray.Z) - GetPawn()->GetActorLocation();
+            }
+            bResumeClick = Combat->ReleaseDashPunch(Direction);
+        }
+        return true;
+    }
+    if (Combat->IsCharging() && Params.Event != IE_Released) return true;
     if (Ability == EHeroAbility::Shield)
     {
         if (Params.Event == IE_Pressed || Params.Event == IE_DoubleClick) Combat->ActivateShield();

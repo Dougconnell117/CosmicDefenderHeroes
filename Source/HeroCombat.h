@@ -20,7 +20,17 @@ class UHeroEquipment;
 UENUM()
 enum class EHeroAbility : uint8
 {
-    Empty, Basic, PowerPunch, Dash, Shield
+    Empty, Basic, PowerPunch, Dash, Shield, DashPunch
+};
+
+struct FDamageNumber
+{
+    FVector Location;
+    FVector2D Offset;
+    float Time = 0.f;
+    float Damage = 0.f;
+    bool bCritical = false;
+    bool bBrutal = false;
 };
 
 UCLASS()
@@ -85,6 +95,15 @@ public:
     void CancelAttack();
     void RequestPowerPunch();
     void Dash(const FVector& Direction);
+    static constexpr int32 DashPunchLevel = 8;
+    bool IsCombatPreview() const { return bCombatPreview; }
+    bool HasDashPunch() const { return Level >= DashPunchLevel || bCombatPreview; }
+    void PreviewDamageNumbers();
+    void BeginDashPunch();
+    bool ReleaseDashPunch(const FVector& Direction);
+    bool IsCharging() const { return ChargeStart >= 0.f; }
+    float GetChargeFraction() const;
+    const TArray<FDamageNumber>& GetDamageNumbers() const { return DamageNumbers; }
     void ActivateShield();
     void UseMedkit();
     float GetMedkitCooldown() const;
@@ -97,7 +116,7 @@ public:
         return Swing != EHeroAbility::Empty || Queued != EHeroAbility::Empty || bBasicHeld || bPunchHeld;
     }
     float GetCooldownSeconds(EHeroAbility Ability) const;
-    bool HasResources(EHeroAbility Ability) const { return Ability != EHeroAbility::PowerPunch || Energy >= PunchCost; }
+    bool HasResources(EHeroAbility Ability) const;
     float GetEnergy() const { return Energy; }
     void CollectTrainingXP();
     void AddXP(float Amount);
@@ -118,17 +137,31 @@ public:
     int32 GetDashCharges() const { return DashCharges; }
     int32 GetMaxDashCharges() const { return MaxDashCharges; }
     const TArray<FHeroSlot>& GetSlots() const { return Slots; }
+    bool CanEditPowers() const;
+    void AssignPower(EHeroAbility Ability, int32 Destination);
     UTexture2D* GetSlotIcon(const FHeroSlot& Slot) const;
-    static constexpr float MaxEnergy = 500.f;
-    static constexpr float MaxHealth = 100.f;
-    static constexpr float ShieldCapacity = 0.3f * MaxHealth;
+    float GetMaxEnergy() const { return 500.f; }
+    float GetMaxHealth() const { return 100.f * (1.f + (Level - 1) * HealthGrowth); }
+    float GetShieldCapacity() const { return 0.3f * GetMaxHealth(); }
 
 private:
     bool InRange() const;
+    void UnlockShield();
     void StartAttack();
     void ResolveHit();
     UAnimMontage* PlayAnimation(UAnimSequence* Clip, float Duration);
     void UpdateDash(float DeltaTime);
+    bool HitEnemy(AActor* Enemy, float BaseDamage);
+    void HitDashPath(const FVector& Start, const FVector& End);
+    TArray<FDamageNumber> DamageNumbers;
+    TSet<TWeakObjectPtr<AActor>> DashHits;
+    float ChargeStart = -1.f;
+    bool bCombatPreview = false;
+    float DashPunchReady = 0.f;
+    float DashPunchDamage = 0.f;
+    static constexpr float DashPunchCost = 150.f;
+    static constexpr float DashPunchRange = 1250.f;
+    static constexpr float ChargeDuration = 1.5f;
     UFUNCTION()
     void OnHeroDamaged(AActor* Actor, float Damage, const UDamageType* Type, AController* Instigator, AActor* Causer);
 
@@ -204,7 +237,9 @@ private:
     float LevelProgress = 0.f;
     float XP = 0.f;
     int32 Level = 1;
-    float Health = MaxHealth;
+    float Health = 0.f;
+    UPROPERTY(Config, EditAnywhere, Category="Progression")
+    float HealthGrowth = 0.15f;
     float NextAttack = 0.f;
     float HitAt = 0.f;
     int32 DashCharges = 0;
