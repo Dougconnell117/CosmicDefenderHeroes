@@ -173,6 +173,11 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
     }
     const EHeroAbility Ability = Combat->AbilityForKey(Params.Key);
     if (Powers && Params.Key.IsMouseButton() && Params.Event != IE_Released) return true;
+    if (Ability == EHeroAbility::EnergyRecovery)
+    {
+        if (Params.Event == IE_Pressed || Params.Event == IE_DoubleClick) Combat->RecoverEnergy();
+        return true;
+    }
     if (Ability == EHeroAbility::DashPunch)
     {
         if (Params.Event == IE_Pressed || Params.Event == IE_DoubleClick)

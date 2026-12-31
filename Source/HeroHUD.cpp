@@ -25,7 +25,7 @@ public:
         Controller = Args._Controller;
         SetVisibility(EVisibility::HitTestInvisible);
         const UHeroCombat& Combat = *Controller->GetCombat();
-        for (EHeroAbility Ability : {EHeroAbility::Basic, EHeroAbility::PowerPunch, EHeroAbility::Shield, EHeroAbility::Dash, EHeroAbility::DashPunch})
+        for (EHeroAbility Ability : {EHeroAbility::Basic, EHeroAbility::PowerPunch, EHeroAbility::Shield, EHeroAbility::Dash, EHeroAbility::DashPunch, EHeroAbility::EnergyRecovery})
         {
             FHeroSlot Slot;
             Slot.Ability = Ability;

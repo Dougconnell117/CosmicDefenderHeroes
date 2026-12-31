@@ -20,7 +20,7 @@ class UHeroEquipment;
 UENUM()
 enum class EHeroAbility : uint8
 {
-    Empty, Basic, PowerPunch, Dash, Shield, DashPunch
+    Empty, Basic, PowerPunch, Dash, Shield, DashPunch, EnergyRecovery
 };
 
 struct FDamageNumber
@@ -96,6 +96,9 @@ public:
     void RequestPowerPunch();
     void Dash(const FVector& Direction);
     static constexpr int32 DashPunchLevel = 8;
+    static constexpr int32 RecoveryLevel = 12;
+    void RecoverEnergy();
+    bool HasRecovery() const { return Level >= RecoveryLevel || bCombatPreview; }
     bool IsCombatPreview() const { return bCombatPreview; }
     bool HasDashPunch() const { return Level >= DashPunchLevel || bCombatPreview; }
     void PreviewDamageNumbers();
@@ -158,6 +161,7 @@ private:
     float ChargeStart = -1.f;
     bool bCombatPreview = false;
     float DashPunchReady = 0.f;
+    float RecoveryReady = 0.f;
     float DashPunchDamage = 0.f;
     static constexpr float DashPunchCost = 150.f;
     static constexpr float DashPunchRange = 1250.f;
@@ -228,6 +232,10 @@ private:
     TObjectPtr<UMaterialInstanceDynamic> ShieldGlow;
     UPROPERTY()
     TObjectPtr<UTexture2D> DashIcon;
+    UPROPERTY()
+    TObjectPtr<UTexture2D> DashPunchIcon;
+    UPROPERTY()
+    TObjectPtr<UTexture2D> RecoveryIcon;
     TWeakObjectPtr<AActor> Target;
     EHeroAbility Queued = EHeroAbility::Empty;
     EHeroAbility Swing = EHeroAbility::Empty;

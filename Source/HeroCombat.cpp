@@ -104,6 +104,10 @@ UHeroCombat::UHeroCombat()
     ShieldMesh = Sphere.Object;
     ShieldMaterial = ShieldSurface.Object;
     DashIcon = DashArt.Object;
+    static ConstructorHelpers::FObjectFinder<UTexture2D> DashPunchArt(TEXT("/Game/Characters/Roach/Icons/T_DashPunch"));
+    static ConstructorHelpers::FObjectFinder<UTexture2D> RecoveryArt(TEXT("/Game/Characters/Roach/Icons/T_EnergyRecovery"));
+    DashPunchIcon = DashPunchArt.Object;
+    RecoveryIcon = RecoveryArt.Object;
 }
 
 UTexture2D* UHeroCombat::GetSlotIcon(const FHeroSlot& Slot) const
@@ -114,7 +118,8 @@ UTexture2D* UHeroCombat::GetSlotIcon(const FHeroSlot& Slot) const
         case EHeroAbility::PowerPunch: return PunchIcon;
         case EHeroAbility::Dash: return DashIcon;
         case EHeroAbility::Shield: return ShieldIcon;
-        case EHeroAbility::DashPunch: return DashIcon;
+        case EHeroAbility::DashPunch: return DashPunchIcon;
+        case EHeroAbility::EnergyRecovery: return RecoveryIcon;
         case EHeroAbility::Empty: return nullptr;
     }
     return nullptr;
@@ -162,6 +167,16 @@ void UHeroCombat::Initialize(APortalPlayerController* Owner)
             }
         }
         GetWorld()->SpawnActor<ATrainingTarget>(FVector(-1820, 350, 93), FRotator::ZeroRotator);
+        if (bCombatPreview && Level < RecoveryLevel)
+        {
+            for (auto& Slot : Slots)
+            {
+                if (Slot.Ability != EHeroAbility::Empty) continue;
+                Slot.Ability = EHeroAbility::EnergyRecovery;
+                UE_LOG(LogTemp, Display, TEXT("Combat preview: Energy Recovery assigned to %s"), *Slot.Key.ToString());
+                break;
+            }
+        }
         ATrainingKnight::SpawnEncounter(Controller);
     }
 }
@@ -184,6 +199,7 @@ void UHeroCombat::AssignPower(EHeroAbility Ability, int32 Destination)
 {
     if (!CanEditPowers() || Ability == EHeroAbility::Empty || (Ability == EHeroAbility::Shield && Level < 2)) return;
     if (Ability == EHeroAbility::DashPunch && !HasDashPunch()) return;
+    if (Ability == EHeroAbility::EnergyRecovery && !HasRecovery()) return;
     const int32 Source = Slots.IndexOfByPredicate([Ability](const FHeroSlot& Slot) { return Slot.Ability == Ability; });
     if (Slots.IsValidIndex(Destination))
     {
@@ -212,6 +228,14 @@ EHeroAbility UHeroCombat::AbilityForKey(FKey Key) const
 float UHeroCombat::GetMedkitCooldown() const
 {
     return FMath::Max(0.f, MedkitReady - GetWorld()->TimeSeconds);
+}
+
+void UHeroCombat::RecoverEnergy()
+{
+    if (!HasRecovery() || Health <= 0.f || Energy >= GetMaxEnergy() || IsCharging() || IsDashing()
+        || GetCooldownSeconds(EHeroAbility::EnergyRecovery) > 0.f) return;
+    Energy = FMath::Min(GetMaxEnergy(), Energy + 150.f);
+    RecoveryReady = GetWorld()->TimeSeconds + 12.f;
 }
 
 void UHeroCombat::UseMedkit()
@@ -792,6 +816,7 @@ float UHeroCombat::GetCooldownSeconds(EHeroAbility Ability) const
 {
     const float Now = GetWorld()->TimeSeconds;
     if (Ability == EHeroAbility::DashPunch) return FMath::Max(0.f, DashPunchReady - Now);
+    if (Ability == EHeroAbility::EnergyRecovery) return FMath::Max(0.f, RecoveryReady - Now);
     if (Ability == EHeroAbility::Shield)
     {
         return FMath::Max(0.f, ShieldReady - Now);

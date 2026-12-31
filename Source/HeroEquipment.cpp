@@ -267,7 +267,7 @@ namespace
                 for (uint8& Ability : Loadout)
                 {
                     Ar << Ability;
-                    if (Ability > 5) return false;
+                    if (Ability > 6) return false;
                 }
             }
             return !Ar.IsError();

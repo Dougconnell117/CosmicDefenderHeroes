@@ -26,7 +26,8 @@ namespace
         {TEXT("Frenzied Assault"), EHeroAbility::Empty, 6, 0, 4, TEXT("4 hits per second   |   Hold for 60 energy per second")},
         {TEXT("Scurry Run"), EHeroAbility::Empty, 10, 0, 5, TEXT("Hold E to charge and run")},
         {TEXT("Dash Punch"), EHeroAbility::DashPunch, UHeroCombat::DashPunchLevel, 0, 6, TEXT("Hold 1.5s   |   10-45 damage   |   12.5m   |   150 energy   |   10s cooldown")},
-        {TEXT("Signature"), EHeroAbility::Empty, 30, 1, 1, TEXT("Signature power")},
+        {TEXT("Energy Recovery"), EHeroAbility::EnergyRecovery, UHeroCombat::RecoveryLevel, 1, 1, TEXT("Restore 150 energy instantly   |   12 second cooldown")},
+        {TEXT("Signature"), EHeroAbility::Empty, 30, 1, 2, TEXT("Signature power")},
         {TEXT("Talent"), EHeroAbility::Empty, 34, 2, 0, TEXT("Talent")},
         {TEXT("Talent"), EHeroAbility::Empty, 38, 2, 1, TEXT("Talent")},
         {TEXT("Talent"), EHeroAbility::Empty, 42, 2, 2, TEXT("Talent")},
@@ -97,7 +98,8 @@ public:
         if (Combat->GetSlots().IsValidIndex(SourceSlot)) Drag = Combat->GetSlots()[SourceSlot].Ability;
         for (const auto& Node : Nodes)
             if (NodeRect(Geometry, Node).ContainsPoint(Cursor) && (Combat->GetLevel() >= Node.Level ||
-                (Node.Ability == EHeroAbility::DashPunch && Combat->HasDashPunch())))
+                (Node.Ability == EHeroAbility::DashPunch && Combat->HasDashPunch()) ||
+                (Node.Ability == EHeroAbility::EnergyRecovery && Combat->HasRecovery())))
                 Drag = Node.Ability;
         if (Drag == EHeroAbility::Empty) return FReply::Handled();
         Start = Cursor;
@@ -159,7 +161,8 @@ public:
         {
             const float X = 16 + Node.Column * 274;
             const float Y = 82 + Node.Row * 48;
-            const bool bPreview = Node.Ability == EHeroAbility::DashPunch && Combat->IsCombatPreview();
+            const bool bPreview = Combat->IsCombatPreview() &&
+                (Node.Ability == EHeroAbility::DashPunch || Node.Ability == EHeroAbility::EnergyRecovery);
             const bool bReady = Node.Ability != EHeroAbility::Empty && (Combat->GetLevel() >= Node.Level || bPreview);
             const bool bHover = NodeRect(Geometry, Node).ContainsPoint(Cursor);
             if (bHover) Hint = Node.Description;
@@ -175,8 +178,8 @@ public:
                     if (Slot.Ability == Node.Ability) Status += TEXT("   /   ") + Slot.Key.GetDisplayName().ToString();
             Label(X+48,Y+23,Status,bReady ? Gold : Gray,10);
         }
-        Label(290,195,TEXT("Other unlock levels"),Gray,12);
-        Label(290,220,TEXT("12   14   16   18   20   22   24   26   28"),Gray,10);
+        Label(290,245,TEXT("Other unlock levels"),Gray,12);
+        Label(290,270,TEXT("14   16   18   20   22   24   26   28"),Gray,10);
         Label(16,439,Combat->CanEditPowers() ? Hint : TEXT("Loadout locked during combat"),Gold,12);
         if (const auto* Icon = Icons.Find(Drag))
             FSlateDrawElement::MakeBox(Out, Layer + 3, Geometry.ToPaintGeometry(FVector2f(40,40),
