@@ -5,6 +5,8 @@
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Images/SImage.h"
+#include "Engine/Texture2D.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -22,6 +24,13 @@ public:
     {
         Controller = Args._Controller;
         Equipment = Controller->GetCombat()->GetEquipment();
+        for (int32 Index = 0; Index < static_cast<int32>(EGearSlot::Count); ++Index)
+        {
+            auto& Brush = Icons[Index];
+            Brush.SetResourceObject(Equipment->GetIcon(static_cast<EGearSlot>(Index)));
+            Brush.ImageSize = FVector2D(22, 22);
+            Brush.DrawAs = ESlateBrushDrawType::Image;
+        }
         SetVisibility(EVisibility::SelfHitTestInvisible);
         ChildSlot.HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(18, 24)
         [
@@ -93,6 +102,27 @@ private:
             [Text(Value, Color)];
     }
 
+    FSlateBrush Icons[static_cast<int32>(EGearSlot::Count)];
+
+    TSharedRef<SButton> ItemButton(const FHeroGear& Item, TFunction<void()> Action)
+    {
+        const FLinearColor Color = Item.GetColor();
+        return SNew(SButton).IsFocusable(false).ContentPadding(FMargin(4, 2))
+            .ButtonColorAndOpacity(FLinearColor(0.04f,0.07f,0.11f))
+            .OnClicked_Lambda([Action] { Action(); return FReply::Handled(); })
+            [
+                SNew(SHorizontalBox)
+                + SHorizontalBox::Slot().AutoWidth()
+                [
+                    SNew(SBorder).Padding(1).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+                    .BorderBackgroundColor((Color * 0.55f).CopyWithNewOpacity(1.f))
+                    [SNew(SImage).Image(&Icons[static_cast<int32>(Item.Slot)])]
+                ]
+                + SHorizontalBox::Slot().Padding(6,0).VAlign(VAlign_Center)
+                [Text(Item.GetName(), Color)]
+            ];
+    }
+
     void ShowStock(bool bShow)
     {
         bVendor = bShow;
@@ -146,12 +176,12 @@ private:
             if (Item)
             {
                 Equipped->AddSlot().AutoHeight().Padding(0,2)
-                [Button(Item->GetName(), [this,Slot]
+                [ItemButton(*Item, [this,Slot]
                 {
                     bInspectingWorn = true;
                     Selected = Equipment->GetWorn().IndexOfByPredicate([Slot](const FHeroGear& Gear) { return Gear.Slot == Slot; });
                     Refresh();
-                }, UHeroEquipment::QualityColor(Item->Quality))];
+                })];
             }
             else
             {
@@ -163,7 +193,7 @@ private:
         for (int32 Index = 0; Index < Items.Num(); ++Index)
         {
             const FHeroGear& Item = Items[Index];
-            auto Entry = Button(Item.GetName(), [this,Index] { bInspectingWorn = false; Selected = Index; Refresh(); }, UHeroEquipment::QualityColor(Item.Quality));
+            auto Entry = ItemButton(Item, [this,Index] { bInspectingWorn = false; Selected = Index; Refresh(); });
             Entry->SetOnHovered(FSimpleDelegate::CreateLambda([this,Index] { Hovered = Index; }));
             Entry->SetOnUnhovered(FSimpleDelegate::CreateLambda([this] { Hovered = INDEX_NONE; }));
             List->AddSlot().Padding(0,2)[Entry];
@@ -171,7 +201,7 @@ private:
         const auto& Inspection = bInspectingWorn ? Equipment->GetWorn() : Items;
         if (!Inspection.IsValidIndex(Selected)) return;
         const FHeroGear& Item = Inspection[Selected];
-        Details->AddSlot().AutoHeight()[Text(Item.GetName(), UHeroEquipment::QualityColor(Item.Quality))];
+        Details->AddSlot().AutoHeight()[Text(Item.GetName(), Item.GetColor())];
         for (const FGearBonus& Bonus : Item.Bonuses)
         {
             const TCHAR* Name = Bonus.Stat == EHeroStat::WeaponDamage ? TEXT("Weapon Damage") : UHeroEquipment::StatName(Bonus.Stat);
@@ -210,7 +240,7 @@ private:
                 Comparison->AddSlot().AutoHeight()[Text(TEXT("Empty slot"), Muted)];
                 return;
             }
-            Comparison->AddSlot().AutoHeight()[Text(Item->GetName(), UHeroEquipment::QualityColor(Item->Quality))];
+            Comparison->AddSlot().AutoHeight()[Text(Item->GetName(), Item->GetColor())];
             for (const FGearBonus& Bonus : Item->Bonuses)
             {
                 Comparison->AddSlot().AutoHeight().Padding(0,1)

@@ -4,6 +4,8 @@
 #include "Subsystems/LocalPlayerSubsystem.h"
 #include "HeroEquipment.generated.h"
 
+class UTexture2D;
+
 enum class EHeroStat : uint8
 {
     WeaponDamage, CritChance, CritDamage, AttackSpeed, MovementSpeed, HealthOnHit, EnergyOnHit,
@@ -34,6 +36,7 @@ struct FHeroGear
     FName SetName;
     TArray<FGearBonus> Bonuses;
     FString GetName() const;
+    FLinearColor GetColor() const;
 };
 
 UCLASS(Config=Game)
@@ -42,6 +45,8 @@ class UHeroEquipment : public ULocalPlayerSubsystem
     GENERATED_BODY()
 
 public:
+    UHeroEquipment();
+    UTexture2D* GetIcon(EGearSlot Slot) const;
     virtual void Initialize(FSubsystemCollectionBase& Collection) override;
     const FHeroStats& GetBase() const { return Base; }
     const FHeroStats& GetTotal() const { return Total; }
@@ -103,6 +108,8 @@ private:
     bool bShieldFirst = false;
     FHeroStats Base;
     FHeroStats Total;
+    UPROPERTY()
+    TArray<TObjectPtr<UTexture2D>> Icons;
     TArray<FHeroGear> Stock;
     TArray<FHeroGear> Bag;
     TArray<FHeroGear> Worn;

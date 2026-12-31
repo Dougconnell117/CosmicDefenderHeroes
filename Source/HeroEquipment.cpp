@@ -1,4 +1,6 @@
 #include "HeroEquipment.h"
+#include "Engine/Texture2D.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -46,6 +48,27 @@ FString UHeroEquipment::FormatStat(EHeroStat Stat, float Value)
     if (Stat == EHeroStat::CritChance || Stat == EHeroStat::CritDamage || Stat == EHeroStat::BrutalDamage)
         return FString::Printf(TEXT("%.1f%%"), Value);
     return FString::Printf(TEXT("%.0f"), Value);
+}
+
+UHeroEquipment::UHeroEquipment()
+{
+    const TCHAR* Art[] = {TEXT("Fists"), TEXT("Helmet"), TEXT("Chest"), TEXT("Belt"), TEXT("Boots"), TEXT("Shell")};
+    static_assert(UE_ARRAY_COUNT(Art) == SlotCount);
+    for (const TCHAR* Name : Art)
+    {
+        ConstructorHelpers::FObjectFinder<UTexture2D> Icon(*FString::Printf(TEXT("/Game/Characters/Roach/Gear/T_%s"), Name));
+        Icons.Add(Icon.Object);
+    }
+}
+
+UTexture2D* UHeroEquipment::GetIcon(EGearSlot Slot) const
+{
+    return Icons[static_cast<int32>(Slot)];
+}
+
+FLinearColor FHeroGear::GetColor() const
+{
+    return SetName.IsNone() ? UHeroEquipment::QualityColor(Quality) : FLinearColor(1.f, 0.01f, 0.02f);
 }
 
 FString FHeroGear::GetName() const

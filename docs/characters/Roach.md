@@ -135,7 +135,8 @@ When Roach reaches zero health:
 
 ## Loot persistence
 
-- Gear remains on the ground for six minutes if not picked up.
+- Gear remains on the ground for six minutes if not picked up. Click the glowing cutout to collect it.
+- The weapon, head, chest, belt, boots and trinket use Roach's fists, helmet, chest armor, belt, boots and shell. The sheet background and pickup glow show quality. Red takes precedence for set items.
 - XP disappears after one minute.
 - XP orbs shrink and lose value every ten seconds.
 - Gear and Blings must be manually picked up.

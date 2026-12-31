@@ -3,12 +3,16 @@
 #include "LevelPortal.h"
 #include "AIController.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/AnimInstanceProxy.h"
+#include "Animation/AnimNodeBase.h"
+#include "Animation/AnimationPoseData.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "Components/TextRenderComponent.h"
+#include "Engine/Texture2D.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -19,6 +23,60 @@
 
 namespace
 {
+    // Cache the last evaluated local pose so even an interrupted blend starts smoothly.
+    struct FKnightProxy final : FAnimInstanceProxy
+    {
+        using FAnimInstanceProxy::FAnimInstanceProxy;
+
+        void PreUpdate(UAnimInstance* Instance, float DeltaSeconds) override
+        {
+            FAnimInstanceProxy::PreUpdate(Instance, DeltaSeconds);
+            const auto* State = CastChecked<UKnightAnimation>(Instance);
+            if (Revision != State->Revision)
+            {
+                Revision = State->Revision;
+                Clip = State->Clip;
+                Time = 0.f;
+                BlendTime = 0.f;
+                StartPose = LastPose;
+            }
+            if (!Clip) return;
+            const float Length = Clip->GetPlayLength();
+            Time += DeltaSeconds * State->Rate;
+            Time = State->bLoop && Length > 0.f ? FMath::Fmod(Time, Length) : FMath::Min(Time, Length);
+            BlendTime += DeltaSeconds;
+        }
+
+        bool Evaluate(FPoseContext& Output) override
+        {
+            if (!Clip)
+            {
+                Output.ResetToRefPose();
+                return true;
+            }
+            FAnimationPoseData Data(Output);
+            Clip->GetAnimationPose(Data, FAnimExtractContext(static_cast<double>(Time)));
+            auto Bones = Output.Pose.GetMutableBones();
+            if (StartPose.Num() == Bones.Num() && BlendTime < 0.18f)
+            {
+                const float Alpha = FMath::SmoothStep(0.f, 0.18f, BlendTime);
+                for (int32 Index = 0; Index < Bones.Num(); ++Index)
+                {
+                    Bones[Index].BlendWith(StartPose[Index], 1.f - Alpha);
+                }
+            }
+            LastPose.Reset(Bones.Num());
+            LastPose.Append(Bones.GetData(), Bones.Num());
+            return true;
+        }
+
+        UAnimSequence* Clip = nullptr;
+        uint32 Revision = 0;
+        float Time = 0.f;
+        float BlendTime = 0.f;
+        TArray<FTransform> StartPose;
+        TArray<FTransform> LastPose;
+    };
     constexpr float AggroRange = 600.f;
     constexpr float LeashRange = 1000.f;
     constexpr float MeleeRange = 145.f;
@@ -71,33 +129,36 @@ void ATrainingLaserGrid::Open()
 
 ATrainingGear::ATrainingGear()
 {
-    auto* Box = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Gear"));
+    auto* Box = CreateDefaultSubobject<UBoxComponent>(TEXT("Gear"));
     SetRootComponent(Box);
-    static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube"));
-    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Steel(TEXT("/Game/Characters/Knights/M_Steel"));
-    Box->SetStaticMesh(Cube.Object);
-    Box->SetMaterial(0, Steel.Object);
+    Box->SetBoxExtent(FVector(48, 48, 6));
     Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
     Box->SetCollisionResponseToAllChannels(ECR_Ignore);
     Box->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
     Box->SetCanEverAffectNavigation(false);
-    Box->SetWorldScale3D(FVector(0.55,0.55,0.4));
-    Label = CreateDefaultSubobject<UTextRenderComponent>(TEXT("ItemName"));
-    Label->SetupAttachment(Box);
-    Label->SetAbsolute(false, true, true);
-    Label->SetRelativeLocation(FVector(0,0,140));
-    Label->SetWorldRotation(FRotator(50,225,0));
-    Label->SetHorizontalAlignment(EHTA_Center);
-    Label->SetWorldSize(24.f);
-    Label->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Plane(TEXT("/Engine/BasicShapes/Plane"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Surface(TEXT("/Game/Characters/Roach/Gear/M_GearCard"));
+    CardMaterial = Surface.Object;
+    Card = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Card"));
+    Card->SetupAttachment(Box);
+    Card->SetStaticMesh(Plane.Object);
+    Card->SetRelativeRotation(FRotator(0, 135, 0));
+    Card->SetRelativeScale3D(FVector(1.15, 1.15, 1));
+    Card->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Card->SetCanEverAffectNavigation(false);
+    Card->SetCastShadow(false);
     InitialLifeSpan = 360.f;
 }
 
-void ATrainingGear::SetItem(const FHeroGear& Gear)
+void ATrainingGear::SetItem(const FHeroGear& Gear, UTexture2D* Art)
 {
     Item = Gear;
-    Label->SetText(FText::FromString(Item.GetName()));
-    Label->SetTextRenderColor(UHeroEquipment::QualityColor(Item.Quality).ToFColor(true));
+    if (auto* Surface = Card->CreateDynamicMaterialInstance(0, CardMaterial))
+    {
+        Surface->SetTextureParameterValue(TEXT("Art"), Art);
+        Surface->SetVectorParameterValue(TEXT("Glow"), Item.GetColor());
+    }
 }
 
 ATrainingXP::ATrainingXP()
@@ -113,6 +174,11 @@ ATrainingXP::ATrainingXP()
     Orb->SetCastShadow(false);
     Orb->SetRelativeScale3D(FVector(0.32));
     InitialLifeSpan = 60.f;
+}
+
+FAnimInstanceProxy* UKnightAnimation::CreateAnimInstanceProxy()
+{
+    return new FKnightProxy(this);
 }
 
 ATrainingKnight::ATrainingKnight()
@@ -149,15 +215,23 @@ ATrainingKnight::ATrainingKnight()
     YellowAura = Yellow.Object;
     GetMesh()->SetSkeletalMeshAsset(Model.Object);
     GetMesh()->SetMaterial(0, Armor.Object);
-    GetMesh()->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+    GetMesh()->SetAnimInstanceClass(UKnightAnimation::StaticClass());
     GetMesh()->SetRelativeLocation(FVector(0, 0, -94));
     GetMesh()->SetRelativeRotation(FRotator(0, -90, 0));
     GetMesh()->SetRelativeScale3D(FVector(1.85));
     GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Sword = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Sword"));
     Shield = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Shield"));
-    Sword->SetupAttachment(GetMesh(), TEXT("RightHand"));
-    Shield->SetupAttachment(GetMesh(), TEXT("LeftHand"));
+    SwordGrip = CreateDefaultSubobject<USceneComponent>(TEXT("SwordGrip"));
+    ShieldGrip = CreateDefaultSubobject<USceneComponent>(TEXT("ShieldGrip"));
+    SwordGrip->SetupAttachment(GetMesh(), TEXT("RightHand"));
+    ShieldGrip->SetupAttachment(GetMesh(), TEXT("LeftHand"));
+    SwordGrip->SetRelativeLocation(FVector(0, -0.035, 0));
+    ShieldGrip->SetRelativeLocation(FVector(0, -0.035, 0));
+    SwordGrip->SetAbsolute(false, true, false);
+    ShieldGrip->SetAbsolute(false, true, false);
+    Sword->SetupAttachment(SwordGrip);
+    Shield->SetupAttachment(ShieldGrip);
     Sword->SetStaticMesh(Blade.Object);
     Shield->SetStaticMesh(Guard.Object);
     for (UStaticMeshComponent* Item : {Sword.Get(), Shield.Get()})
@@ -167,11 +241,11 @@ ATrainingKnight::ATrainingKnight()
     }
     // The FBX hand bones carry a scale of 100. Compensate in socket space.
     Sword->SetRelativeScale3D(FVector(0.007));
-    Sword->SetRelativeRotation(FRotator(0, 0, 180));
-    Sword->SetRelativeLocation(FVector(0, 0, 0.1));
+    Sword->SetRelativeLocation(FVector(0, 0, -0.105));
     Shield->SetRelativeScale3D(FVector(0.0048));
-    Shield->SetRelativeRotation(FRotator(0, 90, 180));
-    Shield->SetRelativeLocation(FVector(0, 0, 0.24));
+    Shield->SetRelativeRotation(FRotator(0, 90, 0));
+    // The lower handle sits at Z=49, with its back face at Y=6.
+    Shield->SetRelativeLocation(FVector(0.029, 0, -0.2352));
     Aura = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Aura"));
     Aura->SetupAttachment(GetMesh());
     Aura->SetSkeletalMeshAsset(Model.Object);
@@ -206,6 +280,9 @@ void ATrainingKnight::Configure(APortalPlayerController* PlayerController, const
     Health = Tier.Health;
     Home = GetActorLocation();
     GetMesh()->SetRelativeScale3D(FVector(1.85 * Tier.Size));
+    // The animated soles sit above the imported origin in the standing pose.
+    const float SoleHeight = 14.65f * Tier.Size;
+    GetMesh()->SetRelativeLocation(FVector(0, 0, -GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 2.f - SoleHeight));
     if (Tier.Name == TEXT("Henchmen") || Tier.Name == TEXT("Villain"))
     {
         Aura->SetMaterial(0, Tier.Name == TEXT("Henchmen") ? BlueAura.Get() : YellowAura.Get());
@@ -219,8 +296,13 @@ void ATrainingKnight::Play(UAnimSequence* Clip, bool bLoop, float Rate)
 {
     if (!Clip || (Playing == Clip && bLoop)) return;
     Playing = Clip;
-    GetMesh()->PlayAnimation(Clip, bLoop);
-    GetMesh()->SetPlayRate(Rate);
+    if (auto* State = Cast<UKnightAnimation>(GetMesh()->GetAnimInstance()))
+    {
+        State->Clip = Clip;
+        State->Rate = Rate;
+        State->bLoop = bLoop;
+        ++State->Revision;
+    }
 }
 
 bool ATrainingKnight::CanSee(const AActor* Hero) const
@@ -243,6 +325,11 @@ void ATrainingKnight::ReturnHome()
 void ATrainingKnight::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    ShieldGrip->SetWorldRotation(GetActorRotation());
+    const FVector HandUp = GetMesh()->GetSocketTransform(TEXT("RightHand")).GetUnitAxis(EAxis::X);
+    const float HandInfluence = 0.18f;
+    const FVector BladeUp = (FVector::UpVector + HandUp * HandInfluence).GetSafeNormal();
+    SwordGrip->SetWorldRotation(FRotationMatrix::MakeFromZX(BladeUp, GetActorForwardVector()).Rotator());
     if (!Player.IsValid() || Health <= 0.f || !Controller) return;
     ACharacter* Hero = Player->GetCharacter();
     if (!Hero) return;
@@ -331,11 +418,12 @@ void ATrainingKnight::Defeat()
     if (Grid.IsValid()) Grid->Open();
     if (Player.IsValid() && (Tier.Name == TEXT("Villain") || FMath::FRand() < 0.2f))
     {
-        if (auto* Drop = GetWorld()->SpawnActor<ATrainingGear>(GetActorLocation() + FVector(0,65,-73), FRotator::ZeroRotator))
+        if (auto* Drop = GetWorld()->SpawnActor<ATrainingGear>(GetActorLocation() + FVector(0,65,-92), FRotator::ZeroRotator))
         {
             const auto Slot = static_cast<EGearSlot>(FMath::RandRange(0, 5));
             const auto Quality = static_cast<EGearQuality>(FMath::RandRange(0, 5));
-            Drop->SetItem(Player->GetCombat()->GetEquipment()->RollGear(Slot, Quality, 1));
+            auto* Equipment = Player->GetCombat()->GetEquipment();
+            Drop->SetItem(Equipment->RollGear(Slot, Quality, 1), Equipment->GetIcon(Slot));
         }
     }
     if (auto* Orb = GetWorld()->SpawnActor<ATrainingXP>(GetActorLocation() - FVector(0,0,48), FRotator::ZeroRotator))

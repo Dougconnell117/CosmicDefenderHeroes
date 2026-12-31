@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "Animation/AnimInstance.h"
 #include "HeroEquipment.h"
 #include "TrainingEncounter.generated.h"
 
@@ -11,19 +12,37 @@ class UStaticMeshComponent;
 class UAnimSequence;
 
 UCLASS()
+class UKnightAnimation : public UAnimInstance
+{
+    GENERATED_BODY()
+
+public:
+    UPROPERTY()
+    TObjectPtr<UAnimSequence> Clip;
+    float Rate = 1.f;
+    bool bLoop = false;
+    uint32 Revision = 0;
+
+protected:
+    virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
+};
+
+UCLASS()
 class ATrainingGear : public AActor
 {
     GENERATED_BODY()
 
 public:
     ATrainingGear();
-    void SetItem(const FHeroGear& Gear);
+    void SetItem(const FHeroGear& Gear, UTexture2D* Art);
     const FHeroGear& GetItem() const { return Item; }
 
 private:
     FHeroGear Item;
     UPROPERTY()
-    TObjectPtr<class UTextRenderComponent> Label;
+    TObjectPtr<UStaticMeshComponent> Card;
+    UPROPERTY()
+    TObjectPtr<UMaterialInterface> CardMaterial;
 };
 
 USTRUCT()
@@ -113,6 +132,10 @@ private:
     TObjectPtr<UAnimSequence> Death;
     UPROPERTY()
     TObjectPtr<UAnimSequence> Playing;
+    UPROPERTY()
+    TObjectPtr<USceneComponent> SwordGrip;
+    UPROPERTY()
+    TObjectPtr<USceneComponent> ShieldGrip;
     UPROPERTY()
     TObjectPtr<UStaticMeshComponent> Sword;
     UPROPERTY()
