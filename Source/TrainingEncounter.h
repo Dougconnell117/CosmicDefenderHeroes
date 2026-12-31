@@ -156,6 +156,7 @@ private:
     float NextSwing = 0.f;
     float NextMove = 0.f;
     float ReactionUntil = 0.f;
+    float ShieldYaw = 0.f;
     bool bEngaged = false;
     bool bReturning = false;
 };

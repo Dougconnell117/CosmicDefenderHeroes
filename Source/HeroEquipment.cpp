@@ -36,8 +36,8 @@ const TCHAR* UHeroEquipment::StatName(EHeroStat Stat)
 FLinearColor UHeroEquipment::QualityColor(EGearQuality Quality)
 {
     static const FLinearColor Colors[] = {
-        FLinearColor::White, {0.18f,0.86f,0.3f}, {0.15f,0.54f,1.f},
-        {0.66f,0.25f,1.f}, {1.f,0.7f,0.1f}, {1.f,0.3f,0.05f}
+        {0.34f,0.34f,0.34f}, {0.04f,0.8f,0.09f}, {0.035f,0.22f,1.f},
+        {1.f,0.7f,0.1f}, {0.52f,0.055f,1.f}, {1.f,0.24f,0.012f}
     };
     return Colors[static_cast<int32>(Quality)];
 }
@@ -97,8 +97,14 @@ void UHeroEquipment::Initialize(FSubsystemCollectionBase& Collection)
         for (int32 Quality = 0; Quality < QualityCount; ++Quality)
         {
             const auto Grade = static_cast<EGearQuality>(Quality);
-            const FName Set = Grade == EGearQuality::Rare || Grade == EGearQuality::Epic ? TrialSet : NAME_None;
-            Stock.Add(RollGear(static_cast<EGearSlot>(Slot), Grade, 1, Set));
+            Stock.Add(RollGear(static_cast<EGearSlot>(Slot), Grade, 1));
+        }
+    }
+    for (int32 Slot = 0; Slot < SlotCount; ++Slot)
+    {
+        for (const auto Grade : {EGearQuality::Rare, EGearQuality::Epic})
+        {
+            Stock.Add(RollGear(static_cast<EGearSlot>(Slot), Grade, 1, TrialSet));
         }
     }
 }

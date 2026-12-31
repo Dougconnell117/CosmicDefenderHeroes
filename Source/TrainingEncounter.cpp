@@ -226,10 +226,11 @@ ATrainingKnight::ATrainingKnight()
     ShieldGrip = CreateDefaultSubobject<USceneComponent>(TEXT("ShieldGrip"));
     SwordGrip->SetupAttachment(GetMesh(), TEXT("RightHand"));
     ShieldGrip->SetupAttachment(GetMesh(), TEXT("LeftForeArm"));
+    ShieldGrip->SetAbsolute(false, true, false);
     SwordGrip->SetRelativeLocation(FVector(0, -0.035, 0));
 
     SwordGrip->SetAbsolute(false, true, false);
-    ShieldGrip->SetAbsolute(false, true, false);
+
     Sword->SetupAttachment(SwordGrip);
     Shield->SetupAttachment(ShieldGrip);
     Sword->SetStaticMesh(Blade.Object);
@@ -327,13 +328,19 @@ void ATrainingKnight::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     const FVector Elbow = GetMesh()->GetSocketLocation(TEXT("LeftForeArm"));
     const FVector Wrist = GetMesh()->GetSocketLocation(TEXT("LeftHand"));
-    const FVector Forearm = FMath::Lerp(Elbow, Wrist, 0.5f);
+    const FVector Arm = Wrist - Elbow;
     const FVector Forward = GetActorForwardVector();
-    FVector Normal = FVector::CrossProduct(Wrist - Elbow, FVector::UpVector).GetSafeNormal();
+    FVector Normal = FVector::CrossProduct(Arm, FVector::UpVector).GetSafeNormal();
     if (FVector::DotProduct(Normal, Forward) < 0.0) Normal *= -1.0;
-    // Keep the shield upright and the outside face toward the opponent.
     const FVector Facing = (Normal + Forward * 0.35).GetSafeNormal();
-    ShieldGrip->SetWorldLocationAndRotation(Forearm, Facing.Rotation());
+    const float TargetYaw = FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw, Facing.Rotation().Yaw);
+    ShieldYaw = FMath::FInterpTo(ShieldYaw, TargetYaw, DeltaSeconds, 12.f);
+    const FRotator GuardRotation(0, GetActorRotation().Yaw + ShieldYaw, 0);
+    // Follow the arm without inheriting the full wrist twist during a swing.
+    const FVector Outward = GuardRotation.Vector();
+    const FVector Center = FMath::Lerp(Elbow, Wrist, 0.5f);
+    const double Clearance = FMath::Abs(FVector::DotProduct(Arm, Outward)) * 0.5;
+    ShieldGrip->SetWorldLocationAndRotation(Center + Outward * Clearance, GuardRotation);
     const FVector HandUp = GetMesh()->GetSocketTransform(TEXT("RightHand")).GetUnitAxis(EAxis::X);
     const float HandInfluence = 0.18f;
     const FVector BladeUp = (FVector::UpVector + HandUp * HandInfluence).GetSafeNormal();
