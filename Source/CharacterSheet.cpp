@@ -2,7 +2,6 @@
 #include "HeroCombat.h"
 #include "LevelPortal.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Layout/SConstraintCanvas.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
@@ -59,14 +58,7 @@ public:
                         ]
                         + SConstraintCanvas::Slot().Alignment(FVector2D::ZeroVector).Offset(FMargin(32,148,358,314))
                         [
-                            SAssignNew(StatView,SWidgetSwitcher)
-                            + SWidgetSwitcher::Slot()[SAssignNew(Stats,SVerticalBox)]
-                            + SWidgetSwitcher::Slot()
-                            [
-                                SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-                                .BorderBackgroundColor(FLinearColor(0.01f,0.018f,0.025f))
-                                [SNew(SScrollBox) + SScrollBox::Slot()[SAssignNew(Comparison,SVerticalBox)]]
-                            ]
+                            SAssignNew(Stats,SVerticalBox)
                         ]
                         + SConstraintCanvas::Slot().Alignment(FVector2D::ZeroVector).Offset(FMargin(190,510,158,40))
                         [Button(bVendor ? TEXT("Backpack") : TEXT("Test vendor"), [this] { ShowStock(!bVendor); })]
@@ -84,6 +76,8 @@ public:
                             SAssignNew(List,SScrollBox).Clipping(EWidgetClipping::ClipToBounds).ScrollBarVisibility(EVisibility::Collapsed)
                             + SScrollBox::Slot()[SAssignNew(Grid,SUniformGridPanel).SlotPadding(FMargin(4)).MinDesiredSlotWidth(86).MinDesiredSlotHeight(80)]
                         ]
+                        + SConstraintCanvas::Slot().Alignment(FVector2D::ZeroVector).Offset(FMargin(18,96,804,380)).ZOrder(3)
+                        [SAssignNew(Comparison,SHorizontalBox).Visibility(EVisibility::Collapsed)]
                         + SConstraintCanvas::Slot().Alignment(FVector2D::ZeroVector).Offset(FMargin(417,96,405,380)).ZOrder(2)
                         [
                             SAssignNew(Info,SBorder).Padding(16).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
@@ -109,8 +103,7 @@ private:
     TSharedPtr<SBorder> Info;
     TArray<TSharedPtr<SWidget>> WornButtons;
     TSharedPtr<SVerticalBox> Stats, Details;
-    TSharedPtr<SWidgetSwitcher> StatView;
-    TSharedPtr<SVerticalBox> Comparison;
+    TSharedPtr<SHorizontalBox> Comparison;
     int32 Hovered = INDEX_NONE;
     TSharedPtr<SScrollBox> List;
     bool bVendor = false;
@@ -159,7 +152,7 @@ private:
     {
         if (!Equipment.IsValid()) return;
         Hovered = INDEX_NONE;
-        StatView->SetActiveWidgetIndex(0);
+        Comparison->SetVisibility(EVisibility::Collapsed);
         Stats->ClearChildren();
         for (const auto& ButtonWidget : WornButtons) Canvas->RemoveSlot(ButtonWidget.ToSharedRef());
         WornButtons.Reset();
@@ -246,37 +239,62 @@ private:
     void Compare(const FHeroGear& Candidate)
     {
         Comparison->ClearChildren();
-        const FHeroGear* Current = Equipment->GetWorn().FindByPredicate([&](const FHeroGear& Gear) { return Gear.Slot == Candidate.Slot; });
-        const auto Describe = [&](const FHeroGear* Item, const TCHAR* Title)
+        const FHeroGear* Current = Equipment->GetWorn().FindByPredicate(
+            [&](const FHeroGear& Gear) { return Gear.Slot == Candidate.Slot; });
+        const FHeroStats Preview = Equipment->Preview(Candidate);
+        FHeroStats EquippedValues, CandidateValues;
+        if (Current)
+            for (const FGearBonus& Bonus : Current->Bonuses) EquippedValues[Bonus.Stat] += Bonus.Value;
+        for (const FGearBonus& Bonus : Candidate.Bonuses) CandidateValues[Bonus.Stat] += Bonus.Value;
+
+        const auto AddCard = [&](const FHeroGear* Item, bool bEquipped)
         {
-            Comparison->AddSlot().AutoHeight().Padding(0,6)[Text(Title, Gold)];
-            if (!Item)
+            const FLinearColor Color = Item ? Item->GetColor() : Muted;
+            const auto Rows = SNew(SVerticalBox);
+            Comparison->AddSlot().FillWidth(1).Padding(bEquipped ? FMargin(0,0,7,0) : FMargin(7,0,0,0))
+            [
+                SNew(SBorder).Padding(2).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+                .BorderBackgroundColor(Color)
+                [
+                    SNew(SBorder).Padding(12).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+                    .BorderBackgroundColor(FLinearColor(0.012f,0.02f,0.03f))
+                    [Rows]
+                ]
+            ];
+            Rows->AddSlot().AutoHeight().Padding(0,0,0,5)
+            [Text(bEquipped ? TEXT("Equipped") : TEXT("Hovered"), Gold, 13)];
+            Rows->AddSlot().AutoHeight().Padding(0,0,0,6)
+            [
+                SNew(SHorizontalBox)
+                + SHorizontalBox::Slot().AutoWidth()
+                [SNew(SBox).WidthOverride(42).HeightOverride(42)
+                    [SNew(SImage).Image(Item ? &Icons[static_cast<int32>(Item->Slot)] : nullptr)]]
+                + SHorizontalBox::Slot().Padding(10,0).VAlign(VAlign_Center)
+                [Text(Item ? Item->GetName() : TEXT("Empty slot"), Color, 13)]
+            ];
+            for (int32 Index = 0; Index < static_cast<int32>(EHeroStat::Count); ++Index)
             {
-                Comparison->AddSlot().AutoHeight()[Text(TEXT("Empty slot"), Muted)];
-                return;
-            }
-            Comparison->AddSlot().AutoHeight()[Text(Item->GetName(), Item->GetColor())];
-            for (const FGearBonus& Bonus : Item->Bonuses)
-            {
-                Comparison->AddSlot().AutoHeight().Padding(0,1)
-                [Text(FString::Printf(TEXT("+%s  %s"), *UHeroEquipment::FormatStat(Bonus.Stat, Bonus.Value),
-                    UHeroEquipment::StatName(Bonus.Stat)), FLinearColor::White, 9)];
+                const auto Stat = static_cast<EHeroStat>(Index);
+                const float Value = bEquipped ? EquippedValues[Stat] : CandidateValues[Stat];
+                const float Delta = Preview[Stat] - Equipment->GetTotal()[Stat];
+                if (EquippedValues[Stat] == 0.f && CandidateValues[Stat] == 0.f && FMath::IsNearlyZero(Delta)) continue;
+                const FString Change = bEquipped || FMath::IsNearlyZero(Delta) ? FString()
+                    : (Delta > 0.f ? TEXT("+") : TEXT("")) + UHeroEquipment::FormatStat(Stat, Delta);
+                Rows->AddSlot().AutoHeight().Padding(0,2)
+                [
+                    SNew(SHorizontalBox)
+                    + SHorizontalBox::Slot().FillWidth(1)
+                    [Text(UHeroEquipment::StatName(Stat), Muted, 11)]
+                    + SHorizontalBox::Slot().AutoWidth()
+                    [Text(Value == 0.f ? TEXT("-") : UHeroEquipment::FormatStat(Stat, Value), FLinearColor::White, 11)]
+                    + SHorizontalBox::Slot().AutoWidth().Padding(10,0,0,0)
+                    [SNew(SBox).WidthOverride(68).HAlign(HAlign_Right)
+                        [Text(Change, Delta > 0.f ? FLinearColor(0.1f,0.9f,0.25f) : FLinearColor(1.f,0.08f,0.06f), 11)]]
+                ];
             }
         };
-        Describe(Current, TEXT("Equipped"));
-        Describe(&Candidate, TEXT("Hovered"));
-        Comparison->AddSlot().AutoHeight().Padding(0,6)[Text(TEXT("Change including set bonuses"), Gold)];
-        const FHeroStats Preview = Equipment->Preview(Candidate);
-        for (int32 Index = 0; Index < static_cast<int32>(EHeroStat::Count); ++Index)
-        {
-            const auto Stat = static_cast<EHeroStat>(Index);
-            const float Delta = Preview[Stat] - Equipment->GetTotal()[Stat];
-            if (FMath::IsNearlyZero(Delta)) continue;
-            Comparison->AddSlot().AutoHeight().Padding(0,1)
-            [Text(FString::Printf(TEXT("%s%s  %s"), Delta > 0 ? TEXT("+") : TEXT(""),
-                *UHeroEquipment::FormatStat(Stat, Delta), UHeroEquipment::StatName(Stat)),
-                Delta > 0 ? FLinearColor::Green : FLinearColor::Red, 9)];
-        }
+        AddCard(Current, true);
+        AddCard(&Candidate, false);
     }
 
     virtual void Tick(const FGeometry& Geometry, double Time, float DeltaTime) override
@@ -286,12 +304,12 @@ private:
         if (LastBagCount != Equipment->GetBag().Num()) Refresh();
         const auto& Items = bVendor ? Equipment->GetStock() : Equipment->GetBag();
         const bool bCompare = Items.IsValidIndex(Hovered) && FSlateApplication::Get().GetModifierKeys().IsAltDown();
-        if (bCompare && (StatView->GetActiveWidgetIndex() == 0 || LastCompared != Hovered))
+        if (bCompare && (Comparison->GetVisibility() == EVisibility::Collapsed || LastCompared != Hovered))
         {
             Compare(Items[Hovered]);
             LastCompared = Hovered;
         }
-        StatView->SetActiveWidgetIndex(bCompare ? 1 : 0);
+        Comparison->SetVisibility(bCompare ? EVisibility::HitTestInvisible : EVisibility::Collapsed);
     }
     int32 LastCompared = INDEX_NONE;
 };
