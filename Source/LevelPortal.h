@@ -16,6 +16,11 @@ public:
     virtual void PlayerTick(float DeltaTime) override;
     class UHeroCombat* GetCombat() const { return Combat; }
     bool IsSheetOpen() const { return CharacterSheet.IsValid(); }
+    bool IsVendorOpen() const { return VendorPage.IsValid(); }
+    void CloseVendor();
+    void RequestDonation(int32 Index);
+    void CloseDonation();
+    void ToggleOptions();
     void ToggleCharacterSheet();
     void TogglePowers();
     void ShowRespawn();
@@ -26,6 +31,12 @@ protected:
 
 private:
     void MoveToCursor();
+    void SpawnVendor();
+    void UpdateVendor();
+    TWeakObjectPtr<AActor> Vendor;
+    TSharedPtr<class SWidget> VendorPage;
+    TSharedPtr<class SWidget> DonationPrompt;
+    TSharedPtr<class SWidget> OptionsPage;
     UPROPERTY()
     TObjectPtr<class UHeroCombat> Combat;
     TWeakObjectPtr<class USpringArmComponent> CameraArm;

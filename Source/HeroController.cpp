@@ -1,4 +1,15 @@
 #include "LevelPortal.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Components/TextRenderComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMeshActor.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/SkeletalMesh.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/BoxComponent.h"
+#include "Animation/AnimSequence.h"
+#include "Materials/MaterialInterface.h"
+#include "Kismet/GameplayStatics.h"
 #include "HeroCombat.h"
 #include "HeroEquipment.h"
 #include "TrainingEncounter.h"
@@ -18,6 +29,7 @@
 
 TSharedRef<SWidget> CreateHeroHUD(APortalPlayerController* Controller);
 TSharedRef<SWidget> CreateCharacterSheet(APortalPlayerController* Controller);
+TSharedRef<SWidget> CreateVendorPage(APortalPlayerController* Controller);
 TSharedRef<SWidget> CreatePowers(APortalPlayerController* Controller);
 
 APortalPlayerController::APortalPlayerController()
@@ -40,6 +52,7 @@ void APortalPlayerController::BeginPlay()
     Movement->MaxAcceleration = Movement->MaxWalkSpeed * 100.f;
     RespawnPoint = GetCharacter()->GetActorTransform();
     Combat->Initialize(this);
+    if (UGameplayStatics::GetCurrentLevelName(this) == TEXT("MainBase")) SpawnVendor();
     CameraArm = GetCharacter()->FindComponentByClass<USpringArmComponent>();
     if (CameraArm.IsValid())
     {
@@ -58,6 +71,8 @@ void APortalPlayerController::BeginPlay()
 
 void APortalPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 {
+    if (OptionsPage) ToggleOptions();
+    CloseVendor();
     if (Powers) TogglePowers();
     if (CharacterSheet) ToggleCharacterSheet();
     if (RespawnPrompt && GetWorld()->GetGameViewport())
@@ -73,6 +88,8 @@ void APortalPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 
 void APortalPlayerController::ShowRespawn()
 {
+    if (OptionsPage) ToggleOptions();
+    CloseVendor();
     if (Powers) TogglePowers();
     if (CharacterSheet) ToggleCharacterSheet();
     RespawnAt = GetWorld()->TimeSeconds + 30.f;
@@ -116,6 +133,7 @@ void APortalPlayerController::ConfirmRespawn()
 
 void APortalPlayerController::TogglePowers()
 {
+    CloseVendor();
     auto* Viewport = GetWorld()->GetGameViewport();
     if (!Viewport) return;
     if (Powers)
@@ -127,6 +145,174 @@ void APortalPlayerController::TogglePowers()
     if (CharacterSheet) ToggleCharacterSheet();
     Powers = CreatePowers(this);
     Viewport->AddViewportWidgetContent(Powers.ToSharedRef(), 10);
+}
+
+void APortalPlayerController::SpawnVendor()
+{
+    auto* Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Characters/Blackstar/SM_Blackstar.SM_Blackstar"));
+    if (!Mesh) return;
+    FVector Location(-650, -450, 200);
+    FHitResult Floor;
+    if (GetWorld()->LineTraceSingleByChannel(Floor, Location + FVector(0,0,500), Location - FVector(0,0,500), ECC_WorldStatic))
+        Location.Z = Floor.ImpactPoint.Z;
+    auto* Actor = GetWorld()->SpawnActor<AStaticMeshActor>(Location, FRotator(0,135,0));
+    if (!Actor) return;
+    Vendor = Actor;
+    auto* Body = Actor->GetStaticMeshComponent();
+    Body->SetMobility(EComponentMobility::Movable);
+    Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Body->SetCanEverAffectNavigation(false);
+    Body->SetStaticMesh(Mesh);
+    Body->SetWorldScale3D(FVector(2));
+    auto* ClickTarget = NewObject<UBoxComponent>(Actor);
+    ClickTarget->SetupAttachment(Body);
+    ClickTarget->SetRelativeLocation(FVector(0,0,48));
+    ClickTarget->SetBoxExtent(FVector(24,18,48));
+    ClickTarget->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    ClickTarget->SetCollisionResponseToAllChannels(ECR_Ignore);
+    ClickTarget->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+    ClickTarget->SetCanEverAffectNavigation(false);
+    ClickTarget->RegisterComponent();
+    auto* Comic = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Characters/Blackstar/M_BlackstarComic.M_BlackstarComic"));
+    if (Comic) Body->SetMaterial(0, Comic);
+    auto* Model = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Blackstar/SKM_Blackstar.SKM_Blackstar"));
+    auto* Idle = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Blackstar/A_StandingIdle.A_StandingIdle"));
+    if (Model && Idle)
+    {
+        Body->SetVisibility(false);
+        auto* Pose = NewObject<USkeletalMeshComponent>(Actor);
+        Pose->SetupAttachment(Body);
+        Pose->SetAbsolute(false, false, true);
+        Pose->SetSkeletalMeshAsset(Model);
+        const auto Bounds = Model->GetBounds();
+        const float Scale = 190.f / (2.f * Bounds.BoxExtent.Z);
+        Pose->SetWorldScale3D(FVector(Scale));
+        Pose->SetRelativeLocation(FVector(0, 0, (Bounds.BoxExtent.Z - Bounds.Origin.Z) * Scale / 2.f));
+        Pose->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Pose->SetCanEverAffectNavigation(false);
+        Pose->SetMaterial(0, Comic ? Comic : Body->GetMaterial(0));
+        Pose->RegisterComponent();
+        Pose->PlayAnimation(Idle, true);
+    }
+    auto* Name = NewObject<UTextRenderComponent>(Actor);
+    Name->SetupAttachment(Body);
+    Name->SetAbsolute(false,true,true);
+    Name->SetRelativeLocation(FVector(0,0,108));
+    Name->SetWorldRotation(FRotator(40,225,0));
+    Name->SetHorizontalAlignment(EHorizTextAligment::EHTA_Center);
+    Name->SetWorldSize(24);
+    Name->SetTextRenderColor(FColor(255,195,70));
+    Name->SetText(FText::FromString(TEXT("Gear Vendor")));
+    Name->RegisterComponent();
+}
+
+void APortalPlayerController::UpdateVendor()
+{
+    const bool bNearby = Vendor.IsValid() && FVector::Dist2D(GetPawn()->GetActorLocation(), Vendor->GetActorLocation()) <= 300.f;
+    if (!bNearby) CloseVendor();
+}
+
+void APortalPlayerController::CloseVendor()
+{
+    CloseDonation();
+    if (!VendorPage) return;
+    if (auto* Viewport = GetWorld()->GetGameViewport())
+        Viewport->RemoveViewportWidgetContent(VendorPage.ToSharedRef());
+    VendorPage.Reset();
+}
+
+void APortalPlayerController::CloseDonation()
+{
+    if (!DonationPrompt) return;
+    if (auto* Viewport = GetWorld()->GetGameViewport())
+        Viewport->RemoveViewportWidgetContent(DonationPrompt.ToSharedRef());
+    DonationPrompt.Reset();
+}
+
+void APortalPlayerController::RequestDonation(int32 Index)
+{
+    auto* Gear = Combat->GetEquipment();
+    if (!VendorPage || DonationPrompt || !Gear->GetBag().IsValidIndex(Index)) return;
+    const auto& Item = Gear->GetBag()[Index];
+    if (!Gear->WarnOnSetDonation() || Item.SetName.IsNone())
+    {
+        Gear->Donate(Index);
+        return;
+    }
+    auto* Viewport = GetWorld()->GetGameViewport();
+    if (!Viewport) return;
+    const int32 Revision = Gear->GetBagRevision();
+    DonationPrompt = SNew(SBorder).HAlign(HAlign_Center).VAlign(VAlign_Center)
+        .BorderBackgroundColor(FLinearColor(0,0,0,.65f))
+        .OnMouseButtonDown_Lambda([](const FGeometry&,const FPointerEvent&) { return FReply::Handled(); })
+        [
+            SNew(SBorder).Padding(24).BorderBackgroundColor(FLinearColor(.015f,.025f,.04f))
+            [
+                SNew(SVerticalBox)
+                + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,12)
+                [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",18))
+                    .ColorAndOpacity(FLinearColor(1,.5f,.08f)).Text(FText::FromString(TEXT("Donate set piece?")))]
+                + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,8)
+                [SNew(STextBlock).Text(FText::FromString(FString::Printf(TEXT("%s   •   +%d reputation"),*Item.GetName(),Item.BlingValue)))]
+                + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,18)
+                [SNew(STextBlock).Text(FText::FromString(TEXT("This donation is permanent.")))]
+                + SVerticalBox::Slot().AutoHeight()
+                [
+                    SNew(SHorizontalBox)
+                    + SHorizontalBox::Slot().Padding(4)
+                    [SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("Cancel")))
+                        .OnClicked_Lambda([this] { CloseDonation(); return FReply::Handled(); })]
+                    + SHorizontalBox::Slot().Padding(4)
+                    [SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("Donate")))
+                        .OnClicked_Lambda([this,Index,Revision]
+                        {
+                            auto* Current = Combat->GetEquipment();
+                            if (VendorPage && Current->GetBagRevision() == Revision) Current->Donate(Index);
+                            CloseDonation();
+                            return FReply::Handled();
+                        })]
+                ]
+            ]
+        ];
+    Viewport->AddViewportWidgetContent(DonationPrompt.ToSharedRef(), 40);
+}
+
+void APortalPlayerController::ToggleOptions()
+{
+    auto* Viewport = GetWorld()->GetGameViewport();
+    if (!Viewport) return;
+    if (OptionsPage)
+    {
+        Viewport->RemoveViewportWidgetContent(OptionsPage.ToSharedRef());
+        OptionsPage.Reset();
+        return;
+    }
+    const TWeakObjectPtr<UHeroEquipment> Gear = Combat->GetEquipment();
+    OptionsPage = SNew(SBorder).HAlign(HAlign_Center).VAlign(VAlign_Center)
+        .BorderBackgroundColor(FLinearColor(0,0,0,.55f))
+        .OnMouseButtonDown_Lambda([](const FGeometry&,const FPointerEvent&) { return FReply::Handled(); })
+        [
+            SNew(SBorder).Padding(24).BorderBackgroundColor(FLinearColor(.02f,.03f,.05f))
+            [
+                SNew(SVerticalBox)
+                + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,16)
+                [SNew(STextBlock).Text(FText::FromString(TEXT("Game options"))).Font(FCoreStyle::GetDefaultFontStyle("Bold",18))]
+                + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,16)
+                [
+                    SNew(SCheckBox).IsFocusable(false)
+                    .IsChecked(Gear->WarnOnSetDonation() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
+                    .OnCheckStateChanged_Lambda([Gear](ECheckBoxState State)
+                    {
+                        if (Gear.IsValid()) Gear->SetDonationWarning(State == ECheckBoxState::Checked);
+                    })
+                    [SNew(STextBlock).Text(FText::FromString(TEXT("Confirm set piece donations")))]
+                ]
+                + SVerticalBox::Slot().AutoHeight()
+                [SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("Close  [Esc]")))
+                    .OnClicked_Lambda([this] { ToggleOptions(); return FReply::Handled(); })]
+            ]
+        ];
+    Viewport->AddViewportWidgetContent(OptionsPage.ToSharedRef(), 30);
 }
 
 void APortalPlayerController::ToggleCharacterSheet()
@@ -161,6 +347,17 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
         if (Params.Event == IE_Pressed) TogglePowers();
         return true;
     }
+    if (DonationPrompt && Params.Event != IE_Released)
+    {
+        if (Params.Key == EKeys::Escape && Params.Event == IE_Pressed) CloseDonation();
+        return true;
+    }
+    if (Params.Key == EKeys::Escape)
+    {
+        if (Params.Event == IE_Pressed) ToggleOptions();
+        return true;
+    }
+    if (OptionsPage && Params.Event != IE_Released) return true;
     if (Params.Key == EKeys::C)
     {
         if (Params.Event == IE_Pressed) ToggleCharacterSheet();
@@ -274,6 +471,22 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
             }
             if (bClick && bHit)
             {
+                if (Vendor.IsValid() && Hit.GetActor() == Vendor.Get())
+                {
+                    if (FVector::Dist2D(GetPawn()->GetActorLocation(), Vendor->GetActorLocation()) <= 300.f)
+                    {
+                        Combat->CancelAttack();
+                        StopMovement();
+                        if (!CharacterSheet) ToggleCharacterSheet();
+                        if (!VendorPage)
+                        {
+                            VendorPage = CreateVendorPage(this);
+                            GetWorld()->GetGameViewport()->AddViewportWidgetContent(VendorPage.ToSharedRef(), 10);
+                        }
+                    }
+                    else MoveToCursor();
+                    return true;
+                }
                 if (ATrainingLoot* Loot = Cast<ATrainingLoot>(Hit.GetActor()))
                 {
                     Combat->CancelAttack();
@@ -331,6 +544,7 @@ void APortalPlayerController::PlayerTick(float DeltaTime)
     {
         return;
     }
+    UpdateVendor();
     if (bResumeClick && !Combat->IsDashing())
     {
         bResumeClick = false;

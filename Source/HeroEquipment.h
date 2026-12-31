@@ -39,6 +39,7 @@ struct FHeroGear
     EGearQuality Quality = EGearQuality::Common;
     int32 ItemLevel = 1;
     int32 BlingValue = 1;
+    int32 StorePrice() const { return BlingValue + (BlingValue + 1) / 2; }
     bool bAccountBound = false;
     bool bLockToHeroOnEquip = false;
     FName RequiredHero;
@@ -74,10 +75,17 @@ public:
     const TArray<FHeroGear>& GetBag() const { return Bag; }
     const TArray<FHeroGear>& GetWorn() const { return Worn; }
     const TArray<FHeroGear>& GetStock() const { return Stock; }
+    const TArray<FHeroGear>& GetBuyback() const { return Buyback; }
     int32 GetSetCount(FName Name) const;
     float RatingFraction(EHeroStat Stat) const;
     float RollDamage(float Damage, float CritRoll, float BrutalRoll, bool* Critical = nullptr, bool* Brutal = nullptr) const;
-    void TakeStock(int32 Index);
+    bool Purchase(int32 Index, bool bBuyback);
+    void Sell(int32 Index);
+    void Donate(int32 Index);
+    bool WarnOnSetDonation() const { return bWarnOnSetDonation; }
+    void SetDonationWarning(bool bEnabled);
+    int32 GetVendorReputation() const { return VendorReputation; }
+    int32 GetBagRevision() const { return BagRevision; }
     void AddGear(const FHeroGear& Item);
     void CollectBling() { ++Blings; SaveProgress(); }
     void SaveProgress() const;
@@ -139,6 +147,10 @@ private:
     TArray<TObjectPtr<UTexture2D>> Icons;
     TArray<FHeroGear> Stock;
     int32 Blings = 0;
+    int32 VendorReputation = 0;
+    bool bWarnOnSetDonation = true;
+    int32 BagRevision = 0;
     TArray<FHeroGear> Bag;
     TArray<FHeroGear> Worn;
+    TArray<FHeroGear> Buyback;
 };

@@ -1,4 +1,5 @@
 #include "HeroEquipment.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Kismet/GameplayStatics.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
@@ -98,6 +99,7 @@ FString FHeroGear::GetName() const
 void UHeroEquipment::Initialize(FSubsystemCollectionBase& Collection)
 {
     Super::Initialize(Collection);
+    GConfig->GetBool(TEXT("CosmicDefenderHeroes.Options"), TEXT("WarnOnSetDonation"), bWarnOnSetDonation, GGameUserSettingsIni);
     Attributes[static_cast<int32>(EHeroAttribute::Constitution)] = 3;
     Attributes[static_cast<int32>(EHeroAttribute::Strength)] = 2;
     Attributes[static_cast<int32>(EHeroAttribute::Dexterity)] = 2;
@@ -206,23 +208,27 @@ namespace
     constexpr const TCHAR* SaveSlot = TEXT("RoachProgress");
     struct FProgress
     {
-        int32 Version = 3;
+        int32 Version = 5;
         int32 Level = 1;
         float XP = 0;
         int32 Blings = 0;
         uint8 Quest = 0;
         TArray<FHeroGear> Bag, Worn;
         TArray<uint8> Loadout;
+        TArray<FHeroGear> Buyback;
+        int32 Reputation = 0;
 
         bool Serialize(FArchive& Ar)
         {
             Ar << Version << Level << XP << Blings << Quest;
-            if (Ar.IsError() || Version < 1 || Version > 3 || Level < 1 || Level > 60 || !FMath::IsFinite(XP)
+            if (Ar.IsError() || Version < 1 || Version > 5 || Level < 1 || Level > 60 || !FMath::IsFinite(XP)
                 || XP < 0 || Blings < 0 || Quest > 3) return false;
-            for (auto* Items : {&Bag, &Worn})
+            for (auto* Items : {&Bag, &Worn, &Buyback})
             {
+                if (Items == &Buyback && Version < 4) break;
                 int32 Count = Items->Num();
                 Ar << Count;
+                if (Items == &Buyback && Count > 15) return false;
                 if (Count < 0 || Count > 100000 || (Items == &Worn && Count > SlotCount)) return false;
                 Items->SetNum(Count);
                 for (auto& Item : *Items)
@@ -270,7 +276,8 @@ namespace
                     if (Ability > 6) return false;
                 }
             }
-            return !Ar.IsError();
+            if (Version >= 5) Ar << Reputation;
+            return !Ar.IsError() && Reputation >= 0;
         }
     };
 }
@@ -278,7 +285,7 @@ namespace
 void UHeroEquipment::SaveProgress() const
 {
     if (FParse::Param(FCommandLine::Get(), TEXT("CombatPreview"))) return;
-    FProgress Data{3, HeroLevel, XP, Blings, uint8(TrainingQuest), Bag, Worn, Loadout};
+    FProgress Data{5, HeroLevel, XP, Blings, uint8(TrainingQuest), Bag, Worn, Loadout, Buyback, VendorReputation};
     TArray<uint8> Bytes;
     FMemoryWriter Writer(Bytes);
     if (!Data.Serialize(Writer) || !UGameplayStatics::SaveDataToSlot(Bytes, SaveSlot, 0))
@@ -298,6 +305,8 @@ void UHeroEquipment::LoadProgress()
     TrainingQuest = EQuest(Data.Quest);
     Bag = MoveTemp(Data.Bag);
     Worn = MoveTemp(Data.Worn);
+    Buyback = MoveTemp(Data.Buyback);
+    VendorReputation = Data.Reputation;
     Loadout = MoveTemp(Data.Loadout);
     Recalculate();
 }
@@ -312,6 +321,9 @@ void UHeroEquipment::ResetProgress()
     TrainingQuest = EQuest::Available;
     Bag.Reset();
     Worn.Reset();
+    Buyback.Reset();
+    VendorReputation = 0;
+    ++BagRevision;
     Recalculate();
     SaveProgress();
 }
@@ -321,14 +333,52 @@ void UHeroEquipment::Recalculate()
     Total = Calculate(Worn);
 }
 
-void UHeroEquipment::TakeStock(int32 Index)
+void UHeroEquipment::SetDonationWarning(bool bEnabled)
 {
-    if (Stock.IsValidIndex(Index)) AddGear(Stock[Index]);
+    bWarnOnSetDonation = bEnabled;
+    GConfig->SetBool(TEXT("CosmicDefenderHeroes.Options"), TEXT("WarnOnSetDonation"), bEnabled, GGameUserSettingsIni);
+    GConfig->Flush(false, GGameUserSettingsIni);
+}
+
+void UHeroEquipment::Donate(int32 Index)
+{
+    if (!Bag.IsValidIndex(Index)) return;
+    VendorReputation += Bag[Index].BlingValue;
+    Bag.RemoveAt(Index);
+    ++BagRevision;
+    SaveProgress();
+}
+
+void UHeroEquipment::Sell(int32 Index)
+{
+    if (!Bag.IsValidIndex(Index)) return;
+    const FHeroGear& Item = Bag[Index];
+    Blings += Item.BlingValue;
+    Buyback.Insert(Item, 0);
+    if (Buyback.Num() > 15) Buyback.RemoveAt(15);
+    Bag.RemoveAt(Index);
+    ++BagRevision;
+    SaveProgress();
+}
+
+bool UHeroEquipment::Purchase(int32 Index, bool bBuyback)
+{
+    const auto& Items = bBuyback ? Buyback : Stock;
+    if (!Items.IsValidIndex(Index)) return false;
+    const int32 Price = bBuyback ? Items[Index].BlingValue : Items[Index].StorePrice();
+    if (Blings < Price) return false;
+    Blings -= Price;
+    Bag.Add(Items[Index]);
+    ++BagRevision;
+    if (bBuyback) Buyback.RemoveAt(Index);
+    SaveProgress();
+    return true;
 }
 
 void UHeroEquipment::AddGear(const FHeroGear& Item)
 {
     Bag.Add(Item);
+    ++BagRevision;
     SaveProgress();
 }
 
@@ -348,6 +398,7 @@ void UHeroEquipment::Equip(int32 Index)
         Worn.RemoveAt(Previous);
     }
     Worn.Add(Item);
+    ++BagRevision;
     Recalculate();
     SaveProgress();
 }
@@ -358,6 +409,7 @@ void UHeroEquipment::Unequip(EGearSlot Slot)
     if (Index == INDEX_NONE) return;
     Bag.Add(Worn[Index]);
     Worn.RemoveAt(Index);
+    ++BagRevision;
     Recalculate();
     SaveProgress();
 }

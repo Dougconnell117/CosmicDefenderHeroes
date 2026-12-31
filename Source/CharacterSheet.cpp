@@ -1,4 +1,6 @@
 #include "HeroEquipment.h"
+#include "GearDrag.h"
+#include "Rendering/DrawElements.h"
 #include "Misc/MessageDialog.h"
 #include "Kismet/GameplayStatics.h"
 #include "HeroCombat.h"
@@ -22,6 +24,33 @@ class SGearButton final : public SButton
 {
 public:
     FSimpleDelegate EquipItem;
+    TFunction<void(bool)> TransferItem;
+    virtual FCursorReply OnCursorQuery(const FGeometry& Geometry, const FPointerEvent& Event) const override
+    {
+        if (TransferItem) return FCursorReply::Cursor(EMouseCursor::None);
+        return SButton::OnCursorQuery(Geometry, Event);
+    }
+    TFunction<TSharedRef<FGearDrag>()> DragItem;
+    virtual FReply OnDragDetected(const FGeometry&, const FPointerEvent&) override
+    {
+        if (!DragItem) return FReply::Unhandled();
+        auto Operation = DragItem();
+        Operation->Initialize();
+        return FReply::Handled().BeginDragDrop(Operation);
+    }
+    virtual FReply OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override
+    {
+        if (Event.GetEffectingButton() == EKeys::RightMouseButton && TransferItem)
+        {
+            if (Event.IsAltDown()) TransferItem(true);
+            else if (!Event.IsShiftDown() && !Event.IsControlDown() && !Event.IsCommandDown()) TransferItem(false);
+            return FReply::Handled();
+        }
+        auto Reply = SButton::OnMouseButtonDown(Geometry, Event);
+        if (DragItem && Event.GetEffectingButton() == EKeys::LeftMouseButton)
+            Reply.DetectDrag(AsShared(), EKeys::LeftMouseButton);
+        return Reply;
+    }
     virtual FReply OnMouseButtonDoubleClick(const FGeometry& Geometry, const FPointerEvent& Event) override
     {
         if (Event.GetEffectingButton() == EKeys::LeftMouseButton && EquipItem.ExecuteIfBound())
@@ -87,8 +116,6 @@ public:
                         [
                             SAssignNew(Stats,SVerticalBox)
                         ]
-                        + SConstraintCanvas::Slot().Alignment(FVector2D::ZeroVector).Offset(FMargin(190,510,158,40))
-                        [Button(bVendor ? TEXT("Backpack") : TEXT("Test vendor"), [this] { ShowStock(!bVendor); })]
                         + SConstraintCanvas::Slot().Alignment(FVector2D::ZeroVector).Offset(FMargin(580,510,185,40))
                         [Button(TEXT("Reset progress"), [this]
                         {
@@ -98,9 +125,9 @@ public:
                             Equipment->ResetProgress();
                             UGameplayStatics::OpenLevel(Controller.Get(), TEXT("/Game/Levels/MainBase"));
                         })]
-                        + SConstraintCanvas::Slot().Alignment(FVector2D::ZeroVector).Offset(FMargin(365,510,200,40))
+                        + SConstraintCanvas::Slot().Alignment(FVector2D::ZeroVector).Offset(FMargin(595,882,215,26))
                         [
-                            SNew(STextBlock).ColorAndOpacity(Gold).Font(FCoreStyle::GetDefaultFontStyle("Bold", 14))
+                            SNew(STextBlock).Justification(ETextJustify::Right).ColorAndOpacity(Gold).Font(FCoreStyle::GetDefaultFontStyle("Bold", 14))
                             .Text_Lambda([this]
                             {
                                 return FText::Format(NSLOCTEXT("RoachSheet", "Blings", "Blings  {0}"),
@@ -142,10 +169,10 @@ private:
     TSharedPtr<SHorizontalBox> Comparison;
     int32 Hovered = INDEX_NONE;
     TSharedPtr<SScrollBox> List;
-    bool bVendor = false;
+    bool bShopActive = false;
     bool bInspectingWorn = false;
     int32 Selected = INDEX_NONE;
-    int32 LastBagCount = 0;
+    int32 LastRevision = -1;
 
     static TSharedRef<SWidget> Text(const FString& Value, FLinearColor Color = FLinearColor::White, int32 Size = 10)
     {
@@ -197,21 +224,12 @@ private:
         ];
     }
 
-    void ShowStock(bool bShow)
-    {
-        bVendor = bShow;
-        bInspectingWorn = false;
-        Selected = INDEX_NONE;
-        Refresh();
-        List->ScrollToStart();
-    }
-
     void Refresh()
     {
         if (!Equipment.IsValid()) return;
         Hovered = INDEX_NONE;
         Comparison->SetVisibility(EVisibility::Collapsed);
-        Stats->ClearChildren();
+        if (Stats) Stats->ClearChildren();
         for (const auto& ButtonWidget : WornButtons) Canvas->RemoveSlot(ButtonWidget.ToSharedRef());
         WornButtons.Reset();
         Grid->ClearChildren();
@@ -219,13 +237,14 @@ private:
         Grid->AddSlot(8, 3)[SNew(SBox).Visibility(EVisibility::HitTestInvisible)];
         Info->SetVisibility(EVisibility::Collapsed);
         Details->ClearChildren();
-        LastBagCount = Equipment->GetBag().Num();
+        LastRevision = Equipment->GetBagRevision();
+        bShopActive = Controller->IsVendorOpen();
         const EHeroStat Order[] = {
             EHeroStat::WeaponDamage, EHeroStat::CritChance, EHeroStat::CritDamage, EHeroStat::BrutalRating,
             EHeroStat::BrutalDamage, EHeroStat::AttackSpeed, EHeroStat::MovementSpeed, EHeroStat::HealthOnHit,
             EHeroStat::EnergyOnHit, EHeroStat::DodgeRating, EHeroStat::DefenseRating, EHeroStat::DeflectRating
         };
-        for (int32 Index = 0; Index < UE_ARRAY_COUNT(Order); ++Index)
+        for (int32 Index = 0; Stats && Index < UE_ARRAY_COUNT(Order); ++Index)
         {
             const auto Stat = Order[Index];
             const FString Value = Stat == EHeroStat::WeaponDamage ? Controller->GetCombat()->GetBasicDamageRange()
@@ -240,7 +259,7 @@ private:
         }
         const FVector2D Positions[] = {{708,148},{437,148},{437,254},{437,360},{708,254},{708,360}};
         const auto& Worn = Equipment->GetWorn();
-        for (int32 Index = 0; Index < Worn.Num(); ++Index)
+        for (int32 Index = 0; Canvas && Index < Worn.Num(); ++Index)
         {
             const auto Point = Positions[static_cast<int32>(Worn[Index].Slot)];
             auto Entry = ItemButton(Worn[Index], [this,Index]
@@ -252,19 +271,39 @@ private:
             WornButtons.Add(Entry);
             Canvas->AddSlot().Alignment(FVector2D::ZeroVector).Offset(FMargin(Point.X,Point.Y,94,62))[Entry];
         }
-        const auto& Items = bVendor ? Equipment->GetStock() : Equipment->GetBag();
+        const auto& Items = Equipment->GetBag();
 
         for (int32 Index = 0; Index < Items.Num(); ++Index)
         {
             const FHeroGear& Item = Items[Index];
             auto Entry = ItemButton(Item, [this,Index] { bInspectingWorn = false; Selected = Index; Refresh(); });
-            if (!bVendor)
-                Entry->EquipItem.BindLambda([this,Index]
+            if (bShopActive)
+            {
+                Entry->SetToolTipText(FText::GetEmpty());
+                Entry->TransferItem = [this,Index,Revision = LastRevision](bool bDonate)
                 {
-                    Equipment->Equip(Index);
+                    if (!Controller.IsValid() || !Controller->IsVendorOpen() || !Equipment.IsValid()
+                        || Equipment->GetBagRevision() != Revision) return;
+                    if (bDonate) Controller->RequestDonation(Index);
+                    else Equipment->Sell(Index);
                     Selected = INDEX_NONE;
                     Refresh();
-                });
+                };
+                Entry->DragItem = [this, Index, Label = Item.GetName()]
+                {
+                    auto Drag = MakeShared<FGearDrag>();
+                    Drag->Index = Index;
+                    Drag->Revision = LastRevision;
+                    Drag->Label = Label;
+                    return Drag;
+                };
+            }
+            Entry->EquipItem.BindLambda([this,Index]
+            {
+                Equipment->Equip(Index);
+                Selected = INDEX_NONE;
+                Refresh();
+            });
             Entry->SetOnHovered(FSimpleDelegate::CreateLambda([this,Index] { Hovered = Index; }));
             Entry->SetOnUnhovered(FSimpleDelegate::CreateLambda([this] { Hovered = INDEX_NONE; }));
             Grid->AddSlot(Index % 9, Index / 9)[Entry];
@@ -288,16 +327,15 @@ private:
             Details->AddSlot().AutoHeight()[Text(TEXT("4   +100 Deflect Rating"), Pieces >= 4 ? Gold : Muted, 9)];
             Details->AddSlot().AutoHeight()[Text(TEXT("6   +100 Brutal Rating"), Pieces >= 6 ? Gold : Muted, 9)];
         }
-        Details->AddSlot().AutoHeight().Padding(0,7)
-        [Button(bInspectingWorn ? TEXT("Unequip") : bVendor ? TEXT("Take") : TEXT("Equip"), [this]
+        auto ActionButton = Button(bInspectingWorn ? TEXT("Unequip") : TEXT("Equip"), [this]
         {
             if (bInspectingWorn) Equipment->Unequip(Equipment->GetWorn()[Selected].Slot);
-            else if (bVendor) Equipment->TakeStock(Selected);
             else Equipment->Equip(Selected);
             Selected = INDEX_NONE;
             bInspectingWorn = false;
             Refresh();
-        })];
+        });
+        Details->AddSlot().AutoHeight().Padding(0,7)[ActionButton];
         Details->AddSlot().AutoHeight()[Button(TEXT("Back"), [this] { Selected = INDEX_NONE; Refresh(); })];
         AddFooter(*Details, Item);
     }
@@ -367,12 +405,34 @@ private:
         AddCard(&Candidate, false);
     }
 
+    virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& Clip,
+        FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle& Style, bool bEnabled) const override
+    {
+        const int32 Top = SCompoundWidget::OnPaint(Args, Geometry, Clip, Out, Layer, Style, bEnabled);
+        if (!bShopActive || Hovered == INDEX_NONE || !Controller.IsValid() || !Controller->IsVendorOpen()
+            || FSlateApplication::Get().IsDragDropping()) return Top;
+        const auto& Slate = FSlateApplication::Get();
+        const bool bDonate = Slate.GetModifierKeys().IsAltDown();
+        const FVector2D Position = Geometry.AbsoluteToLocal(Slate.GetCursorPos());
+        auto Font = FCoreStyle::GetDefaultFontStyle("Bold", 22);
+        Font.OutlineSettings.OutlineSize = 2;
+        Font.OutlineSettings.OutlineColor = FLinearColor::Black;
+        FSlateDrawElement::MakeText(Out, Top + 1, Geometry.ToPaintGeometry(FVector2f(32,32),
+            FSlateLayoutTransform(FVector2f(Position))), FString(bDonate ? TEXT("D") : TEXT("$")), Font,
+            ESlateDrawEffect::None, bDonate ? FLinearColor(.12f,.75f,1.f) : Gold);
+        return Top + 1;
+    }
+
     virtual void Tick(const FGeometry& Geometry, double Time, float DeltaTime) override
     {
         SCompoundWidget::Tick(Geometry, Time, DeltaTime);
         if (!Equipment.IsValid()) return;
-        if (LastBagCount != Equipment->GetBag().Num()) Refresh();
-        const auto& Items = bVendor ? Equipment->GetStock() : Equipment->GetBag();
+        if (LastRevision != Equipment->GetBagRevision() || bShopActive != Controller->IsVendorOpen())
+        {
+            Selected = INDEX_NONE;
+            Refresh();
+        }
+        const auto& Items = Equipment->GetBag();
         const bool bCompare = Items.IsValidIndex(Hovered) && FSlateApplication::Get().GetModifierKeys().IsAltDown();
         if (bCompare && (Comparison->GetVisibility() == EVisibility::Collapsed || LastCompared != Hovered))
         {
