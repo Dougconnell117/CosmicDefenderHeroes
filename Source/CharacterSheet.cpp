@@ -3,6 +3,10 @@
 #include "LevelPortal.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
+#include "Widgets/Layout/SScaleBox.h"
+#include "Widgets/Layout/SConstraintCanvas.h"
+#include "Widgets/Layout/SUniformGridPanel.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Images/SImage.h"
@@ -28,44 +32,55 @@ public:
         {
             auto& Brush = Icons[Index];
             Brush.SetResourceObject(Equipment->GetIcon(static_cast<EGearSlot>(Index)));
-            Brush.ImageSize = FVector2D(22, 22);
+            Brush.ImageSize = FVector2D(60, 60);
             Brush.DrawAs = ESlateBrushDrawType::Image;
         }
         SetVisibility(EVisibility::SelfHitTestInvisible);
-        ChildSlot.HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(18, 24)
+        SheetArt.Reset(LoadObject<UTexture2D>(nullptr, TEXT("/Game/Characters/Roach/T_RoachSheet.T_RoachSheet")));
+        Background.SetResourceObject(SheetArt.Get());
+        Background.DrawAs = ESlateBrushDrawType::Image;
+        Background.ImageSize = FVector2D(840, 920);
+        ChildSlot.HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(12)
         [
-            SNew(SBox).WidthOverride(740).HeightOverride(540)
+            SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
             [
-                SNew(SBorder).Padding(14).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-                .BorderBackgroundColor(FLinearColor(0.012f,0.018f,0.028f,0.98f))
-                .OnMouseButtonDown_Lambda([](const FGeometry&, const FPointerEvent&) { return FReply::Handled(); })
-                .OnMouseButtonUp_Lambda([](const FGeometry&, const FPointerEvent&) { return FReply::Handled(); })
+                SNew(SBox).WidthOverride(840).HeightOverride(920)
                 [
-                    SNew(SVerticalBox)
-                    + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,10)
+                    SNew(SBorder).Padding(0)
+                    .BorderImage(&Background)
+                    .OnMouseButtonDown_Lambda([](const FGeometry&, const FPointerEvent&) { return FReply::Handled(); })
+                    .OnMouseButtonUp_Lambda([](const FGeometry&, const FPointerEvent&) { return FReply::Handled(); })
                     [
-                        SNew(SHorizontalBox)
-                        + SHorizontalBox::Slot().FillWidth(1)[Text(TEXT("Roach"), Gold, 19)]
-                        + SHorizontalBox::Slot().AutoWidth().Padding(4,0)[Button(TEXT("Backpack"), [this] { ShowStock(false); })]
-                        + SHorizontalBox::Slot().AutoWidth().Padding(4,0)[Button(TEXT("Test vendor"), [this] { ShowStock(true); })]
-                        + SHorizontalBox::Slot().AutoWidth().Padding(4,0)[Button(TEXT("Close  C"), [this] { Controller->ToggleCharacterSheet(); })]
-                    ]
-                    + SVerticalBox::Slot().FillHeight(1)
-                    [
-                        SNew(SHorizontalBox)
-                        + SHorizontalBox::Slot().FillWidth(1.5f).Padding(0,0,10,0)
+                        SAssignNew(Canvas,SConstraintCanvas)
+                        + SConstraintCanvas::Slot().Alignment(FVector2D::ZeroVector).Offset(FMargin(686,18,110,48))
+                        [
+                            SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder").IsFocusable(false)
+                            .OnClicked_Lambda([this] { Controller->ToggleCharacterSheet(); return FReply::Handled(); })
+                        ]
+                        + SConstraintCanvas::Slot().Alignment(FVector2D::ZeroVector).Offset(FMargin(32,148,358,314))
                         [
                             SAssignNew(StatView,SWidgetSwitcher)
                             + SWidgetSwitcher::Slot()[SAssignNew(Stats,SVerticalBox)]
-                            + SWidgetSwitcher::Slot()[SAssignNew(Comparison,SVerticalBox)]
+                            + SWidgetSwitcher::Slot()
+                            [
+                                SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+                                .BorderBackgroundColor(FLinearColor(0.01f,0.018f,0.025f))
+                                [SNew(SScrollBox) + SScrollBox::Slot()[SAssignNew(Comparison,SVerticalBox)]]
+                            ]
                         ]
-                        + SHorizontalBox::Slot().FillWidth(1)
+                        + SConstraintCanvas::Slot().Alignment(FVector2D::ZeroVector).Offset(FMargin(190,510,158,40))
+                        [Button(bVendor ? TEXT("Backpack") : TEXT("Test vendor"), [this] { ShowStock(!bVendor); })]
+                        + SConstraintCanvas::Slot().Alignment(FVector2D::ZeroVector).Offset(FMargin(31,561,784,320))
                         [
-                            SNew(SVerticalBox)
-                            + SVerticalBox::Slot().AutoHeight()[SAssignNew(Equipped,SVerticalBox)]
-                            + SVerticalBox::Slot().FillHeight(1).Padding(0,10,0,0)[SAssignNew(Details,SVerticalBox)]
+                            SAssignNew(List,SScrollBox).Clipping(EWidgetClipping::ClipToBounds).ScrollBarVisibility(EVisibility::Collapsed)
+                            + SScrollBox::Slot()[SAssignNew(Grid,SUniformGridPanel).SlotPadding(FMargin(4)).MinDesiredSlotWidth(86).MinDesiredSlotHeight(80)]
                         ]
-                        + SHorizontalBox::Slot().FillWidth(0.94f).Padding(10,0,0,0)[SAssignNew(List,SScrollBox)]
+                        + SConstraintCanvas::Slot().Alignment(FVector2D::ZeroVector).Offset(FMargin(417,96,405,380)).ZOrder(2)
+                        [
+                            SAssignNew(Info,SBorder).Padding(16).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+                            .BorderBackgroundColor(FLinearColor(0.012f,0.02f,0.03f))
+                            [SAssignNew(Details,SVerticalBox)]
+                        ]
                     ]
                 ]
             ]
@@ -78,7 +93,13 @@ private:
     const FLinearColor Muted{0.56f,0.64f,0.74f};
     TWeakObjectPtr<APortalPlayerController> Controller;
     TWeakObjectPtr<UHeroEquipment> Equipment;
-    TSharedPtr<SVerticalBox> Stats, Equipped, Details;
+    TStrongObjectPtr<UTexture2D> SheetArt;
+    FSlateBrush Background;
+    TSharedPtr<SConstraintCanvas> Canvas;
+    TSharedPtr<SUniformGridPanel> Grid;
+    TSharedPtr<SBorder> Info;
+    TArray<TSharedPtr<SWidget>> WornButtons;
+    TSharedPtr<SVerticalBox> Stats, Details;
     TSharedPtr<SWidgetSwitcher> StatView;
     TSharedPtr<SVerticalBox> Comparison;
     int32 Hovered = INDEX_NONE;
@@ -106,20 +127,13 @@ private:
 
     TSharedRef<SButton> ItemButton(const FHeroGear& Item, TFunction<void()> Action)
     {
-        const FLinearColor Color = Item.GetColor();
-        return SNew(SButton).IsFocusable(false).ContentPadding(FMargin(4, 2))
-            .ButtonColorAndOpacity(FLinearColor(0.04f,0.07f,0.11f))
+        return SNew(SButton).IsFocusable(false).ContentPadding(3)
+            .ButtonColorAndOpacity((Item.GetColor() * 0.55f).CopyWithNewOpacity(1.f))
+            .ToolTipText(FText::FromString(Item.GetName()))
             .OnClicked_Lambda([Action] { Action(); return FReply::Handled(); })
             [
-                SNew(SHorizontalBox)
-                + SHorizontalBox::Slot().AutoWidth()
-                [
-                    SNew(SBorder).Padding(1).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-                    .BorderBackgroundColor((Color * 0.55f).CopyWithNewOpacity(1.f))
-                    [SNew(SImage).Image(&Icons[static_cast<int32>(Item.Slot)])]
-                ]
-                + SHorizontalBox::Slot().Padding(6,0).VAlign(VAlign_Center)
-                [Text(Item.GetName(), Color)]
+                SNew(SBox).WidthOverride(70).HeightOverride(66).HAlign(HAlign_Center).VAlign(VAlign_Center)
+                [SNew(SImage).Image(&Icons[static_cast<int32>(Item.Slot)])]
             ];
     }
 
@@ -138,68 +152,59 @@ private:
         Hovered = INDEX_NONE;
         StatView->SetActiveWidgetIndex(0);
         Stats->ClearChildren();
-        Equipped->ClearChildren();
-        List->ClearChildren();
+        for (const auto& ButtonWidget : WornButtons) Canvas->RemoveSlot(ButtonWidget.ToSharedRef());
+        WornButtons.Reset();
+        Grid->ClearChildren();
+        // Reserve the entire nine-column grid even when the backpack is nearly empty.
+        Grid->AddSlot(8, 3)[SNew(SBox).Visibility(EVisibility::HitTestInvisible)];
+        Info->SetVisibility(EVisibility::Collapsed);
         Details->ClearChildren();
         LastBagCount = Equipment->GetBag().Num();
-        const auto AddRow = [&](const FString& Name, const FString& Base, const FString& Bonus, const FString& Total, FLinearColor Color)
-        {
-            Stats->AddSlot().AutoHeight().Padding(0,5)
-            [
-                SNew(SHorizontalBox)
-                + SHorizontalBox::Slot().FillWidth(2.5f)[Text(Name, Color, 9)]
-                + SHorizontalBox::Slot().FillWidth(1)[Text(Base, Muted, 9)]
-                + SHorizontalBox::Slot().FillWidth(1)[Text(Bonus, Gold, 9)]
-                + SHorizontalBox::Slot().FillWidth(1)[Text(Total, Color, 9)]
-            ];
+        const EHeroStat Order[] = {
+            EHeroStat::WeaponDamage, EHeroStat::CritChance, EHeroStat::CritDamage, EHeroStat::BrutalRating,
+            EHeroStat::BrutalDamage, EHeroStat::AttackSpeed, EHeroStat::MovementSpeed, EHeroStat::HealthOnHit,
+            EHeroStat::EnergyOnHit, EHeroStat::DodgeRating, EHeroStat::DefenseRating, EHeroStat::DeflectRating
         };
-        AddRow(TEXT("Stats"), TEXT("Base"), TEXT("Gear"), TEXT("Total"), Gold);
-        for (int32 Index = 0; Index < static_cast<int32>(EHeroStat::Count); ++Index)
+        for (int32 Index = 0; Index < UE_ARRAY_COUNT(Order); ++Index)
         {
-            const auto Stat = static_cast<EHeroStat>(Index);
-            const float Base = Equipment->GetBase()[Stat];
-            const float Total = Equipment->GetTotal()[Stat];
-            AddRow(UHeroEquipment::StatName(Stat), UHeroEquipment::FormatStat(Stat, Base),
-                UHeroEquipment::FormatStat(Stat, Total - Base), UHeroEquipment::FormatStat(Stat, Total), FLinearColor::White);
+            const auto Stat = Order[Index];
+            const FString Value = Stat == EHeroStat::WeaponDamage ? Controller->GetCombat()->GetBasicDamageRange()
+                : UHeroEquipment::FormatStat(Stat, Equipment->GetTotal()[Stat]);
+            const FLinearColor Row = FLinearColor::FromSRGBColor(Index % 2 ? FColor(26,35,44) : FColor(32,45,55));
+            Stats->AddSlot().FillHeight(1).Padding(279,0,0,0)
+            [
+                SNew(SBorder).Padding(FMargin(5,0)).VAlign(VAlign_Center)
+                .BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Row)
+                [Text(Value, FLinearColor::White, 11)]
+            ];
         }
-        Stats->AddSlot().AutoHeight().Padding(0,12,0,4)[Text(TEXT("Rating effects"), Gold)];
-        for (EHeroStat Stat : {EHeroStat::BrutalRating,EHeroStat::DodgeRating,EHeroStat::DefenseRating,EHeroStat::DeflectRating})
+        const FVector2D Positions[] = {{708,148},{437,148},{437,254},{437,360},{708,254},{708,360}};
+        const auto& Worn = Equipment->GetWorn();
+        for (int32 Index = 0; Index < Worn.Num(); ++Index)
         {
-            const FString Line = FString::Printf(TEXT("%s    %.1f%%"), UHeroEquipment::StatName(Stat), Equipment->RatingFraction(Stat)*100.f);
-            Stats->AddSlot().AutoHeight().Padding(0,3)[Text(Line, Muted, 9)];
-        }
-        Equipped->AddSlot().AutoHeight().Padding(0,5)[Text(TEXT("Equipped"), Gold)];
-        for (int32 Index = 0; Index < static_cast<int32>(EGearSlot::Count); ++Index)
-        {
-            const auto Slot = static_cast<EGearSlot>(Index);
-            const FHeroGear* Item = Equipment->GetWorn().FindByPredicate([Slot](const FHeroGear& Gear) { return Gear.Slot == Slot; });
-            if (Item)
+            const auto Point = Positions[static_cast<int32>(Worn[Index].Slot)];
+            auto Entry = ItemButton(Worn[Index], [this,Index]
             {
-                Equipped->AddSlot().AutoHeight().Padding(0,2)
-                [ItemButton(*Item, [this,Slot]
-                {
-                    bInspectingWorn = true;
-                    Selected = Equipment->GetWorn().IndexOfByPredicate([Slot](const FHeroGear& Gear) { return Gear.Slot == Slot; });
-                    Refresh();
-                })];
-            }
-            else
-            {
-                Equipped->AddSlot().AutoHeight().Padding(6,6)[Text(UHeroEquipment::SlotName(Slot), Muted)];
-            }
+                bInspectingWorn = true;
+                Selected = Index;
+                Refresh();
+            });
+            WornButtons.Add(Entry);
+            Canvas->AddSlot().Alignment(FVector2D::ZeroVector).Offset(FMargin(Point.X,Point.Y,94,62))[Entry];
         }
         const auto& Items = bVendor ? Equipment->GetStock() : Equipment->GetBag();
-        List->AddSlot().Padding(0,5)[Text(bVendor ? TEXT("Free test gear") : TEXT("Backpack"), Gold)];
+
         for (int32 Index = 0; Index < Items.Num(); ++Index)
         {
             const FHeroGear& Item = Items[Index];
             auto Entry = ItemButton(Item, [this,Index] { bInspectingWorn = false; Selected = Index; Refresh(); });
             Entry->SetOnHovered(FSimpleDelegate::CreateLambda([this,Index] { Hovered = Index; }));
             Entry->SetOnUnhovered(FSimpleDelegate::CreateLambda([this] { Hovered = INDEX_NONE; }));
-            List->AddSlot().Padding(0,2)[Entry];
+            Grid->AddSlot(Index % 9, Index / 9)[Entry];
         }
         const auto& Inspection = bInspectingWorn ? Equipment->GetWorn() : Items;
         if (!Inspection.IsValidIndex(Selected)) return;
+        Info->SetVisibility(EVisibility::Visible);
         const FHeroGear& Item = Inspection[Selected];
         Details->AddSlot().AutoHeight()[Text(Item.GetName(), Item.GetColor())];
         for (const FGearBonus& Bonus : Item.Bonuses)
@@ -226,6 +231,7 @@ private:
             bInspectingWorn = false;
             Refresh();
         })];
+        Details->AddSlot().AutoHeight()[Button(TEXT("Back"), [this] { Selected = INDEX_NONE; Refresh(); })];
     }
 
     void Compare(const FHeroGear& Candidate)

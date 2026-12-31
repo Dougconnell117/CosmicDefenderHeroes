@@ -75,6 +75,8 @@ class UHeroCombat : public UActorComponent
 public:
     UHeroCombat();
     void Initialize(APortalPlayerController* Owner);
+    void Respawn();
+    FString GetBasicDamageRange() const;
     EHeroAbility AbilityForKey(FKey Key) const;
     void SelectTarget(AActor* Target, EHeroAbility Ability);
     void AimStationary(const FHitResult& Hit, EHeroAbility Ability);
@@ -181,6 +183,8 @@ private:
     TObjectPtr<UMaterialInterface> ShieldMaterial;
     UPROPERTY()
     TObjectPtr<UStaticMeshComponent> ShieldShell;
+    UPROPERTY()
+    TObjectPtr<class UPoseableMeshComponent> KneelingPose;
     UPROPERTY()
     TObjectPtr<UMaterialInstanceDynamic> ShieldGlow;
     UPROPERTY()

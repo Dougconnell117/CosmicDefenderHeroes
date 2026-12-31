@@ -17,6 +17,7 @@ public:
     class UHeroCombat* GetCombat() const { return Combat; }
     bool IsSheetOpen() const { return CharacterSheet.IsValid(); }
     void ToggleCharacterSheet();
+    void ShowRespawn();
 
 protected:
     virtual void BeginPlay() override;
@@ -29,6 +30,10 @@ private:
     TWeakObjectPtr<class USpringArmComponent> CameraArm;
     TSharedPtr<class SWidget> HeroHUD;
     TSharedPtr<class SWidget> CharacterSheet;
+    TSharedPtr<class SWidget> RespawnPrompt;
+    FTransform RespawnPoint;
+    float RespawnAt = 0.f;
+    void ConfirmRespawn();
     TWeakObjectPtr<class ATrainingGear> PendingGear;
     FVector LastDestination = FVector::ZeroVector;
     float DesiredZoom = 1400.f;

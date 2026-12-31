@@ -225,9 +225,9 @@ ATrainingKnight::ATrainingKnight()
     SwordGrip = CreateDefaultSubobject<USceneComponent>(TEXT("SwordGrip"));
     ShieldGrip = CreateDefaultSubobject<USceneComponent>(TEXT("ShieldGrip"));
     SwordGrip->SetupAttachment(GetMesh(), TEXT("RightHand"));
-    ShieldGrip->SetupAttachment(GetMesh(), TEXT("LeftHand"));
+    ShieldGrip->SetupAttachment(GetMesh(), TEXT("LeftForeArm"));
     SwordGrip->SetRelativeLocation(FVector(0, -0.035, 0));
-    ShieldGrip->SetRelativeLocation(FVector(0, -0.035, 0));
+
     SwordGrip->SetAbsolute(false, true, false);
     ShieldGrip->SetAbsolute(false, true, false);
     Sword->SetupAttachment(SwordGrip);
@@ -243,9 +243,9 @@ ATrainingKnight::ATrainingKnight()
     Sword->SetRelativeScale3D(FVector(0.007));
     Sword->SetRelativeLocation(FVector(0, 0, -0.105));
     Shield->SetRelativeScale3D(FVector(0.0048));
-    Shield->SetRelativeRotation(FRotator(0, 90, 0));
-    // The lower handle sits at Z=49, with its back face at Y=6.
-    Shield->SetRelativeLocation(FVector(0.029, 0, -0.2352));
+    Shield->SetRelativeRotation(FRotator(0, -90, 0));
+    // Center the shield's straps over the forearm, with the face outside the arm.
+    Shield->SetRelativeLocation(FVector(0.067, 0, -0.264));
     Aura = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Aura"));
     Aura->SetupAttachment(GetMesh());
     Aura->SetSkeletalMeshAsset(Model.Object);
@@ -325,7 +325,15 @@ void ATrainingKnight::ReturnHome()
 void ATrainingKnight::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    ShieldGrip->SetWorldRotation(GetActorRotation());
+    const FVector Elbow = GetMesh()->GetSocketLocation(TEXT("LeftForeArm"));
+    const FVector Wrist = GetMesh()->GetSocketLocation(TEXT("LeftHand"));
+    const FVector Forearm = FMath::Lerp(Elbow, Wrist, 0.5f);
+    const FVector Forward = GetActorForwardVector();
+    FVector Normal = FVector::CrossProduct(Wrist - Elbow, FVector::UpVector).GetSafeNormal();
+    if (FVector::DotProduct(Normal, Forward) < 0.0) Normal *= -1.0;
+    // Keep the shield upright and the outside face toward the opponent.
+    const FVector Facing = (Normal + Forward * 0.35).GetSafeNormal();
+    ShieldGrip->SetWorldLocationAndRotation(Forearm, Facing.Rotation());
     const FVector HandUp = GetMesh()->GetSocketTransform(TEXT("RightHand")).GetUnitAxis(EAxis::X);
     const float HandInfluence = 0.18f;
     const FVector BladeUp = (FVector::UpVector + HandUp * HandInfluence).GetSafeNormal();
@@ -335,8 +343,19 @@ void ATrainingKnight::Tick(float DeltaSeconds)
     if (!Hero) return;
     const float Now = GetWorld()->TimeSeconds;
     const float Distance = FVector::Dist2D(GetActorLocation(), Hero->GetActorLocation());
-    if (bEngaged && (Player->GetCombat()->GetHealth() <= 0.f ||
-        FVector::Dist2D(Home, Hero->GetActorLocation()) > LeashRange || FVector::Dist2D(Home, GetActorLocation()) > LeashRange))
+    if (Player->GetCombat()->GetHealth() <= 0.f)
+    {
+        if (bEngaged || bReturning)
+        {
+            ReturnHome();
+            bReturning = false;
+            SetActorLocationAndRotation(Home, FRotator(0, 180, 0), false, nullptr, ETeleportType::TeleportPhysics);
+            Play(Idle, true);
+        }
+        return;
+    }
+    if (bEngaged && (FVector::Dist2D(Home, Hero->GetActorLocation()) > LeashRange ||
+        FVector::Dist2D(Home, GetActorLocation()) > LeashRange))
     {
         ReturnHome();
     }
@@ -344,7 +363,6 @@ void ATrainingKnight::Tick(float DeltaSeconds)
     {
         Controller->StopMovement();
         bReturning = false;
-        Health = Tier.Health;
         Play(Idle, true);
         return;
     }

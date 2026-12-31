@@ -10,6 +10,11 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "InputKeyEventArgs.h"
 #include "NavigationSystem.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Widgets/SBoxPanel.h"
 
 TSharedRef<SWidget> CreateHeroHUD(APortalPlayerController* Controller);
 TSharedRef<SWidget> CreateCharacterSheet(APortalPlayerController* Controller);
@@ -32,6 +37,7 @@ void APortalPlayerController::BeginPlay()
     Movement->GetNavMovementProperties()->bUseFixedBrakingDistanceForPaths = true;
     Movement->GetNavMovementProperties()->FixedPathBrakingDistance = 1.f;
     Movement->MaxAcceleration = Movement->MaxWalkSpeed * 100.f;
+    RespawnPoint = GetCharacter()->GetActorTransform();
     Combat->Initialize(this);
     CameraArm = GetCharacter()->FindComponentByClass<USpringArmComponent>();
     if (CameraArm.IsValid())
@@ -52,12 +58,57 @@ void APortalPlayerController::BeginPlay()
 void APortalPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 {
     if (CharacterSheet) ToggleCharacterSheet();
+    if (RespawnPrompt && GetWorld()->GetGameViewport())
+        GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(RespawnPrompt.ToSharedRef());
+    RespawnPrompt.Reset();
     if (HeroHUD && GetWorld()->GetGameViewport())
     {
         GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(HeroHUD.ToSharedRef());
     }
     HeroHUD.Reset();
     Super::EndPlay(Reason);
+}
+
+void APortalPlayerController::ShowRespawn()
+{
+    if (CharacterSheet) ToggleCharacterSheet();
+    RespawnAt = GetWorld()->TimeSeconds + 30.f;
+    PendingGear.Reset();
+    bLeftHeld = bPowerHeld = bShiftHeld = bMovingByClick = bResumeClick = false;
+    if (auto* Viewport = GetWorld()->GetGameViewport())
+    {
+        RespawnPrompt = SNew(SBorder).HAlign(HAlign_Center).VAlign(VAlign_Top)
+            .Padding(FMargin(0, 80)).BorderBackgroundColor(FLinearColor::Transparent)
+            [
+                SNew(SBorder).Padding(20).BorderBackgroundColor(FLinearColor(0.03f,0.04f,0.06f))
+                [
+                    SNew(SVerticalBox)
+                    + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,12)
+                    [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold", 20)).Text(FText::FromString(TEXT("Roach is knocked out")))]
+                    + SVerticalBox::Slot().AutoHeight()
+                    [
+                        SNew(SButton).HAlign(HAlign_Center).IsFocusable(false).ContentPadding(12)
+                        .Text_Lambda([this]
+                        {
+                            const int32 Seconds = FMath::Max(0, FMath::CeilToInt(RespawnAt - GetWorld()->TimeSeconds));
+                            return FText::FromString(FString::Printf(TEXT("Respawn at entrance  [Enter]  %ds"), Seconds));
+                        })
+                        .OnClicked_Lambda([this] { ConfirmRespawn(); return FReply::Handled(); })
+                    ]
+                ]
+            ];
+        Viewport->AddViewportWidgetContent(RespawnPrompt.ToSharedRef(), 20);
+    }
+}
+
+void APortalPlayerController::ConfirmRespawn()
+{
+    if (!GetCharacter() || Combat->GetHealth() > 0.f) return;
+    GetCharacter()->SetActorTransform(RespawnPoint, false, nullptr, ETeleportType::TeleportPhysics);
+    Combat->Respawn();
+    if (RespawnPrompt && GetWorld()->GetGameViewport())
+        GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(RespawnPrompt.ToSharedRef());
+    RespawnPrompt.Reset();
 }
 
 void APortalPlayerController::ToggleCharacterSheet()
@@ -76,6 +127,11 @@ void APortalPlayerController::ToggleCharacterSheet()
 
 bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
+    if (Combat->GetHealth() <= 0.f)
+    {
+        if (Params.Key == EKeys::Enter && Params.Event == IE_Pressed) ConfirmRespawn();
+        return true;
+    }
     if (Params.Key == EKeys::C)
     {
         if (Params.Event == IE_Pressed) ToggleCharacterSheet();
@@ -203,6 +259,7 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
 void APortalPlayerController::PlayerTick(float DeltaTime)
 {
     Super::PlayerTick(DeltaTime);
+    if (RespawnPrompt && GetWorld()->TimeSeconds >= RespawnAt) ConfirmRespawn();
     if (CameraArm.IsValid())
     {
         CameraArm->TargetArmLength = FMath::FInterpTo(CameraArm->TargetArmLength, DesiredZoom, DeltaTime, 10.f);

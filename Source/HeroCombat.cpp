@@ -7,6 +7,7 @@
 #include "Animation/AnimSequence.h"
 #include "Blueprint/AIBlueprintHelperLibrary.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/PoseableMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
@@ -207,7 +208,7 @@ float UHeroCombat::GetShieldPoints() const
 
 void UHeroCombat::OnHeroDamaged(AActor*, float Damage, const UDamageType* Type, AController*, AActor* Causer)
 {
-    if (Damage <= 0.f) return;
+    if (Health <= 0.f || Damage <= 0.f) return;
     const bool bShielded = GetShieldPoints() > 0.f;
     if (!bShielded || !Equipment->ShieldFirst())
     {
@@ -233,7 +234,66 @@ void UHeroCombat::OnHeroDamaged(AActor*, float Damage, const UDamageType* Type, 
     {
         CancelAttack();
         Controller->StopMovement();
+        DashRemaining = 0.f;
+        DashMontage = nullptr;
+        WaveEnd = 0.f;
+        auto* Hero = Controller->GetCharacter();
+        auto* Mesh = Hero->GetMesh();
+        Hero->GetCharacterMovement()->StopMovementImmediately();
+        if (auto* Anim = Mesh->GetAnimInstance()) Anim->StopAllMontages(0.f);
+
+        KneelingPose = NewObject<UPoseableMeshComponent>(Hero);
+        KneelingPose->SetupAttachment(Mesh);
+        KneelingPose->SetSkinnedAssetAndUpdate(Mesh->GetSkinnedAsset());
+        KneelingPose->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        KneelingPose->RegisterComponent();
+        for (int32 Index = 0; Index < Mesh->GetNumMaterials(); ++Index)
+            KneelingPose->SetMaterial(Index, Mesh->GetMaterial(Index));
+
+        // Manny faces +Y. Rotate from the reference pose in component space.
+        const auto Bend = [this](FName Bone, float Degrees)
+        {
+            const auto Space = EBoneSpaces::ComponentSpace;
+            FTransform Joint = KneelingPose->GetBoneTransformByName(Bone, Space);
+            Joint.SetRotation(FQuat(FVector::ForwardVector, FMath::DegreesToRadians(Degrees)) * Joint.GetRotation());
+            KneelingPose->SetBoneTransformByName(Bone, Joint, Space);
+            KneelingPose->RefreshBoneTransforms();
+        };
+        KneelingPose->RefreshBoneTransforms();
+        KneelingPose->SetBoneLocationByName(TEXT("pelvis"), FVector(0, 2, 50), EBoneSpaces::ComponentSpace);
+        KneelingPose->RefreshBoneTransforms();
+        Bend(TEXT("thigh_l"), 82.f);
+        Bend(TEXT("calf_l"), -78.f);
+        Bend(TEXT("foot_l"), -4.f);
+        Bend(TEXT("thigh_r"), 10.f);
+        Bend(TEXT("calf_r"), -95.f);
+        Bend(TEXT("foot_r"), 40.f);
+        Bend(TEXT("spine_01"), -22.f);
+        Bend(TEXT("head"), -14.f);
+        Mesh->SetVisibility(false);
+        Controller->ShowRespawn();
     }
+}
+
+void UHeroCombat::Respawn()
+{
+    if (Health > 0.f) return;
+    if (KneelingPose)
+    {
+        KneelingPose->DestroyComponent();
+        KneelingPose = nullptr;
+    }
+    Controller->GetCharacter()->GetMesh()->SetVisibility(true);
+    Health = MaxHealth;
+    Energy = MaxEnergy;
+    DashCharges = MaxDashCharges;
+    NextAttack = ShieldReady = MedkitReady = 0.f;
+}
+
+FString UHeroCombat::GetBasicDamageRange() const
+{
+    const int32 Bonus = FMath::RoundToInt(Equipment->GetTotal()[EHeroStat::WeaponDamage]);
+    return FString::Printf(TEXT("%d-%d"), BasicDamageMin + Bonus, BasicDamageMax + Bonus);
 }
 
 void UHeroCombat::CancelAttack()
@@ -407,6 +467,7 @@ void UHeroCombat::ResolveHit()
 
 void UHeroCombat::Update(float DeltaTime)
 {
+    if (Health <= 0.f) return;
     const float Now = GetWorld()->TimeSeconds;
     UCharacterMovementComponent* Movement = Controller->GetCharacter()->GetCharacterMovement();
     const float Speed = Equipment->GetTotal()[EHeroStat::MovementSpeed];

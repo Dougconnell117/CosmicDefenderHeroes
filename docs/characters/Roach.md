@@ -126,9 +126,9 @@ They occupy different areas of the map and use the same basic melee behavior in 
 When Roach reaches zero health:
 
 - He kneels in a downed state.
-- A respawn timer appears.
-- Allies may revive him during the timer.
-- If the timer is accepted or expires, Roach respawns at the Training Room spawn point.
+- Click the respawn prompt or press Enter to return to the entrance immediately. The 30-second countdown also triggers respawn when it expires.
+- The countdown leaves time for future ally revives.
+- Roach respawns with full health and energy. Surviving knights return to their starting positions with their current health. Defeated knights stay down.
 - The encounter does not reset on respawn.
 - The encounter only resets if the player leaves the Training Room.
 - Before leaving in a state that will reset the encounter, the game must display a warning.
