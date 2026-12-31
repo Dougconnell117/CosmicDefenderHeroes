@@ -133,6 +133,7 @@ public:
     ATrainingXP();
     virtual void Tick(float DeltaSeconds) override;
     FName Tier;
+    float XPFraction = 0.015f;
 
 private:
     UFUNCTION()

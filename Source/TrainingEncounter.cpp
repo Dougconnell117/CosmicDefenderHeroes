@@ -316,7 +316,7 @@ void ATrainingXP::Collect(UPrimitiveComponent*, AActor* Other, UPrimitiveCompone
     auto* Hero = Cast<ACharacter>(Other);
     auto* Player = Hero ? Cast<APortalPlayerController>(Hero->GetController()) : nullptr;
     if (!Player || Player->GetCombat()->GetHealth() <= 0.f || IsActorBeingDestroyed()) return;
-    Player->GetCombat()->CollectTrainingXP();
+    Player->GetCombat()->AddXP(Player->GetCombat()->GetXPRequired() * XPFraction);
     Destroy();
 }
 
@@ -611,8 +611,23 @@ void ATrainingKnight::Defeat()
         if (auto* Orb = GetWorld()->SpawnActor<ATrainingXP>(LaunchPoint, FRotator::ZeroRotator, Spawn))
         {
             Orb->Tier = Tier.Name;
+            Orb->XPFraction = 0.015f;
             Orb->Launch(Position);
             Orb->FinishSpawning(FTransform(LaunchPoint));
+        }
+    }
+    if (Tier.Name == TEXT("Henchmen") || Tier.Name == TEXT("Villain"))
+    {
+        if (FMath::FRand() < 0.5f)
+        {
+            const FVector BonusPosition = Origin + FVector(0, 0, 24);
+            if (auto* Bonus = GetWorld()->SpawnActor<ATrainingXP>(LaunchPoint, FRotator::ZeroRotator, Spawn))
+            {
+                Bonus->Tier = Tier.Name;
+                Bonus->XPFraction = 0.04f;
+                Bonus->Launch(BonusPosition);
+                Bonus->FinishSpawning(FTransform(LaunchPoint));
+            }
         }
     }
 }
