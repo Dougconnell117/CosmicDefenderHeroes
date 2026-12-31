@@ -73,7 +73,7 @@ void APortalPlayerController::ShowRespawn()
 {
     if (CharacterSheet) ToggleCharacterSheet();
     RespawnAt = GetWorld()->TimeSeconds + 30.f;
-    PendingGear.Reset();
+    PendingLoot.Reset();
     bLeftHeld = bPowerHeld = bShiftHeld = bMovingByClick = bResumeClick = false;
     if (auto* Viewport = GetWorld()->GetGameViewport())
     {
@@ -188,7 +188,7 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
         {
             FHitResult Hit;
             const bool bHit = GetHitResultUnderCursor(ECC_Visibility, true, Hit);
-            PendingGear.Reset();
+            PendingLoot.Reset();
             if (Ability == EHeroAbility::Dash)
             {
                 if (bHit)
@@ -211,11 +211,11 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
             }
             if (bClick && bHit)
             {
-                if (ATrainingGear* Gear = Cast<ATrainingGear>(Hit.GetActor()))
+                if (ATrainingLoot* Loot = Cast<ATrainingLoot>(Hit.GetActor()))
                 {
                     Combat->CancelAttack();
                     StopMovement();
-                    PendingGear = Gear;
+                    PendingLoot = Loot;
                     return true;
                 }
                 if (ALevelPortal* Portal = Cast<ALevelPortal>(Hit.GetActor()))
@@ -299,14 +299,13 @@ void APortalPlayerController::PlayerTick(float DeltaTime)
         }
     }
     Combat->Update(DeltaTime);
-    if (PendingGear.IsValid() && !Combat->IsDashing())
+    if (PendingLoot.IsValid() && !Combat->IsDashing())
     {
-        const FVector Position = PendingGear->GetActorLocation();
+        const FVector Position = PendingLoot->GetActorLocation();
         if (FVector::Dist2D(GetPawn()->GetActorLocation(), Position) <= 150.f)
         {
-            Combat->GetEquipment()->AddGear(PendingGear->GetItem());
-            PendingGear->Destroy();
-            PendingGear.Reset();
+            PendingLoot->Collect(*Combat->GetEquipment());
+            PendingLoot.Reset();
             StopMovement();
         }
         else if (!IsFollowingAPath())

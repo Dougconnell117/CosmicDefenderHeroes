@@ -27,15 +27,42 @@ protected:
     virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
 };
 
+UCLASS(Abstract)
+class ATrainingLoot : public AActor
+{
+    GENERATED_BODY()
+
+public:
+    ATrainingLoot();
+    virtual void Collect(UHeroEquipment& Equipment);
+};
+
 UCLASS()
-class ATrainingGear : public AActor
+class ATrainingBling : public ATrainingLoot
+{
+    GENERATED_BODY()
+
+public:
+    ATrainingBling();
+    virtual void Collect(UHeroEquipment& Equipment) override;
+
+protected:
+    virtual void BeginPlay() override;
+
+private:
+    UPROPERTY()
+    TArray<TObjectPtr<UStaticMeshComponent>> Coins;
+};
+
+UCLASS()
+class ATrainingGear : public ATrainingLoot
 {
     GENERATED_BODY()
 
 public:
     ATrainingGear();
     void SetItem(const FHeroGear& Gear, UTexture2D* Art);
-    const FHeroGear& GetItem() const { return Item; }
+    virtual void Collect(UHeroEquipment& Equipment) override;
 
 private:
     FHeroGear Item;
@@ -85,6 +112,7 @@ class ATrainingXP : public AActor
 
 public:
     ATrainingXP();
+    virtual void Tick(float DeltaSeconds) override;
     FName Tier;
 
 private:

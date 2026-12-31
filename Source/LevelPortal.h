@@ -34,7 +34,7 @@ private:
     FTransform RespawnPoint;
     float RespawnAt = 0.f;
     void ConfirmRespawn();
-    TWeakObjectPtr<class ATrainingGear> PendingGear;
+    TWeakObjectPtr<class ATrainingLoot> PendingLoot;
     FVector LastDestination = FVector::ZeroVector;
     float DesiredZoom = 1400.f;
     float NextMoveUpdate = 0.f;

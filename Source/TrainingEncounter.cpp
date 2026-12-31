@@ -17,6 +17,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
@@ -128,9 +129,9 @@ void ATrainingLaserGrid::Open()
     Destroy();
 }
 
-ATrainingGear::ATrainingGear()
+ATrainingLoot::ATrainingLoot()
 {
-    auto* Box = CreateDefaultSubobject<UBoxComponent>(TEXT("Gear"));
+    auto* Box = CreateDefaultSubobject<UBoxComponent>(TEXT("Pickup"));
     SetRootComponent(Box);
     Box->SetBoxExtent(FVector(48, 48, 6));
     Box->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
@@ -138,18 +139,82 @@ ATrainingGear::ATrainingGear()
     Box->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
     Box->SetCanEverAffectNavigation(false);
 
+    InitialLifeSpan = 360.f;
+}
+
+void ATrainingLoot::Collect(UHeroEquipment& Equipment)
+{
+    Destroy();
+}
+
+ATrainingBling::ATrainingBling()
+{
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Gold(TEXT("/Game/Characters/Knights/M_TrainingBling"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Silver(TEXT("/Game/Characters/Knights/M_TrainingSilver"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Sparkle(TEXT("/Game/Characters/Knights/M_BlingSparkle"));
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Plane(TEXT("/Engine/BasicShapes/Plane"));
+    const FVector Positions[] = {
+        {-13, -9, 5}, {10, -11, 5}, {-6, 15, 5}, {13, 10, 10}, {-8, -3, 11}, {6, 1, 16}
+    };
+    for (int32 Index = 0; Index < UE_ARRAY_COUNT(Positions); ++Index)
+    {
+        auto* Coin = CreateDefaultSubobject<UStaticMeshComponent>(*FString::Printf(TEXT("Coin%d"), Index));
+        Coins.Add(Coin);
+        Coin->SetupAttachment(RootComponent);
+        Coin->SetStaticMesh(Cylinder.Object);
+        Coin->SetMaterial(0, Index % 2 ? Silver.Object : Gold.Object);
+        Coin->SetRelativeLocation(Positions[Index]);
+        Coin->SetRelativeScale3D(FVector(0.24, 0.24, 0.05));
+        Coin->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Coin->SetCanEverAffectNavigation(false);
+        Coin->SetCastShadow(false);
+    }
+    auto* Glint = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Glint"));
+    Glint->SetupAttachment(RootComponent);
+    Glint->SetStaticMesh(Plane.Object);
+    Glint->SetMaterial(0, Sparkle.Object);
+    Glint->SetRelativeLocation(FVector(-10, -10, 20));
+    Glint->SetRelativeRotation(FRotator(40, 45, 0));
+    Glint->SetRelativeScale3D(FVector(0.25));
+    Glint->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Glint->SetCanEverAffectNavigation(false);
+    Glint->SetCastShadow(false);
+}
+
+void ATrainingBling::BeginPlay()
+{
+    Super::BeginPlay();
+    const int32 Count = FMath::RandRange(4, Coins.Num());
+    for (int32 Index = Count; Index < Coins.Num(); ++Index)
+        Coins[Index]->SetVisibility(false);
+}
+
+void ATrainingBling::Collect(UHeroEquipment& Equipment)
+{
+    Equipment.CollectBling();
+    Super::Collect(Equipment);
+}
+
+ATrainingGear::ATrainingGear()
+{
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Plane(TEXT("/Engine/BasicShapes/Plane"));
     static ConstructorHelpers::FObjectFinder<UMaterialInterface> Surface(TEXT("/Game/Characters/Roach/Gear/M_GearCard"));
     CardMaterial = Surface.Object;
     Card = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Card"));
-    Card->SetupAttachment(Box);
+    Card->SetupAttachment(RootComponent);
     Card->SetStaticMesh(Plane.Object);
     Card->SetRelativeRotation(FRotator(0, 135, 0));
     Card->SetRelativeScale3D(FVector(1.15, 1.15, 1));
     Card->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Card->SetCanEverAffectNavigation(false);
     Card->SetCastShadow(false);
-    InitialLifeSpan = 360.f;
+}
+
+void ATrainingGear::Collect(UHeroEquipment& Equipment)
+{
+    Equipment.AddGear(Item);
+    Super::Collect(Equipment);
 }
 
 void ATrainingGear::SetItem(const FHeroGear& Gear, UTexture2D* Art)
@@ -164,6 +229,7 @@ void ATrainingGear::SetItem(const FHeroGear& Gear, UTexture2D* Art)
 
 ATrainingXP::ATrainingXP()
 {
+    PrimaryActorTick.bCanEverTick = true;
     auto* Trigger = CreateDefaultSubobject<USphereComponent>(TEXT("Pickup"));
     SetRootComponent(Trigger);
     Trigger->InitSphereRadius(44.f);
@@ -185,6 +251,29 @@ ATrainingXP::ATrainingXP()
     Orb->SetCastShadow(false);
     Orb->SetRelativeScale3D(FVector(0.32));
     InitialLifeSpan = 60.f;
+}
+
+void ATrainingXP::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    constexpr float PullRadius = 240.f;
+    constexpr float PullSpeed = 750.f;
+    const FVector Origin = GetActorLocation();
+    double Closest = FMath::Square(PullRadius);
+    ACharacter* Target = nullptr;
+    for (TActorIterator<APortalPlayerController> It(GetWorld()); It; ++It)
+    {
+        auto* Hero = It->GetCharacter();
+        if (!Hero || It->GetCombat()->GetHealth() <= 0.f) continue;
+        const double Distance = FVector::DistSquared(Origin, Hero->GetActorLocation());
+        if (Distance <= Closest)
+        {
+            Target = Hero;
+            Closest = Distance;
+        }
+    }
+    if (Target)
+        SetActorLocation(FMath::VInterpConstantTo(Origin, Target->GetActorLocation(), DeltaSeconds, PullSpeed));
 }
 
 void ATrainingXP::Collect(UPrimitiveComponent*, AActor* Other, UPrimitiveComponent*, int32, bool, const FHitResult&)
@@ -461,10 +550,14 @@ void ATrainingKnight::Defeat()
     Play(Death, false);
     SetLifeSpan(Death ? Death->GetPlayLength() + 0.4f : 1.f);
     if (Grid.IsValid()) Grid->Open();
-    if (Player.IsValid() && (Tier.Name == TEXT("Villain") || FMath::FRand() < 0.2f))
+    if (Player.IsValid())
     {
-        if (auto* Drop = GetWorld()->SpawnActor<ATrainingGear>(GetActorLocation() + FVector(0,65,-92), FRotator::ZeroRotator))
+        const FVector Ground = GetActorLocation() - FVector(0, 0, 92);
+        GetWorld()->SpawnActor<ATrainingBling>(Ground + FVector(0, 80, 0), FRotator::ZeroRotator);
+        for (int32 Side : {-1, 1})
         {
+            auto* Drop = GetWorld()->SpawnActor<ATrainingGear>(Ground + FVector(Side * 125, 80, 0), FRotator::ZeroRotator);
+            if (!Drop) continue;
             const auto Slot = static_cast<EGearSlot>(FMath::RandRange(0, 5));
             const auto Quality = static_cast<EGearQuality>(FMath::RandRange(0, 5));
             auto* Equipment = Player->GetCombat()->GetEquipment();

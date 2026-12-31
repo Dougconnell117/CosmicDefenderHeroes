@@ -59,6 +59,8 @@ public:
     float RollDamage(float Damage, float CritRoll, float BrutalRoll) const;
     void TakeStock(int32 Index);
     void AddGear(const FHeroGear& Item);
+    void CollectBling() { ++Blings; }
+    int32 GetBlings() const { return Blings; }
     void Equip(int32 Index);
     void Unequip(EGearSlot Slot);
     FHeroGear RollGear(EGearSlot Slot, EGearQuality Quality, int32 Level, FName SetName = NAME_None) const;
@@ -111,6 +113,7 @@ private:
     UPROPERTY()
     TArray<TObjectPtr<UTexture2D>> Icons;
     TArray<FHeroGear> Stock;
+    int32 Blings = 0;
     TArray<FHeroGear> Bag;
     TArray<FHeroGear> Worn;
 };

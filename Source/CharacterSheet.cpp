@@ -70,6 +70,15 @@ public:
                         ]
                         + SConstraintCanvas::Slot().Alignment(FVector2D::ZeroVector).Offset(FMargin(190,510,158,40))
                         [Button(bVendor ? TEXT("Backpack") : TEXT("Test vendor"), [this] { ShowStock(!bVendor); })]
+                        + SConstraintCanvas::Slot().Alignment(FVector2D::ZeroVector).Offset(FMargin(365,510,200,40))
+                        [
+                            SNew(STextBlock).ColorAndOpacity(Gold).Font(FCoreStyle::GetDefaultFontStyle("Bold", 14))
+                            .Text_Lambda([this]
+                            {
+                                return FText::Format(NSLOCTEXT("RoachSheet", "Blings", "Blings  {0}"),
+                                    FText::AsNumber(Equipment.IsValid() ? Equipment->GetBlings() : 0));
+                            })
+                        ]
                         + SConstraintCanvas::Slot().Alignment(FVector2D::ZeroVector).Offset(FMargin(31,561,784,320))
                         [
                             SAssignNew(List,SScrollBox).Clipping(EWidgetClipping::ClipToBounds).ScrollBarVisibility(EVisibility::Collapsed)

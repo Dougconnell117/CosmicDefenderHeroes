@@ -115,11 +115,9 @@ The Training Room contains three Skeleton Knights from *Justice's Lore*:
 
 They occupy different areas of the map and use the same basic melee behavior in the first prototype.
 
-- For testing, each knight drops three XP orbs. Walk through them to collect 1.5% of a level each, or 4.5% per knight.
-- The elite guarantees one gear item.
-- Any enemy may drop gear at a lower probability.
-- XP always drops.
-- Easier enemies drop smaller orb rewards.
+- For testing, each knight drops three XP orbs, two gear items and one Bling.
+- XP orbs move toward a living hero within 240 cm. Each grants 1.5% of a level, or 4.5% per knight.
+- A sparkling pile of four to six silver and gold coins counts as one Bling. Click gear and Blings to collect them. The character sheet shows the current Blings balance.
 
 ## Downed and respawn behavior
 
