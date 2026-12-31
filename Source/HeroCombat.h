@@ -99,6 +99,7 @@ public:
     float GetCooldownSeconds(EHeroAbility Ability) const;
     bool HasResources(EHeroAbility Ability) const { return Ability != EHeroAbility::PowerPunch || Energy >= PunchCost; }
     float GetEnergy() const { return Energy; }
+    void CollectTrainingXP();
     float GetLevelProgress() const { return LevelProgress; }
     float GetHealth() const { return Health; }
     float GetWaveProgress() const;

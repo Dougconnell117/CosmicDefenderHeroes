@@ -99,7 +99,7 @@ Pressing **C** opens the character equipment page, displaying Roach's stats and 
 
 The sheet stays live. Open **Test vendor**, select an item and choose **Take**. In **Backpack**, select the item and choose **Equip**. A replacement returns the previous piece to the backpack. Select equipped gear to inspect or unequip it. Hold **Alt** over a backpack or vendor item to compare it against the equipped item and see the net stat changes, including set bonuses. Gear stays with the local player during portal travel.
 
-The test vendor carries every slot at all six qualities, plus separate Rare and Epic Carapace set pieces. Common is grey, Uncommon green, Rare blue, Superior gold, Epic purple and Legendary orange. Set pieces use red regardless of quality. Common, Uncommon, Rare, Superior, Epic and Legendary have one through six distinct stat lines. Weapons always roll Weapon Damage, boots always roll Movement Speed and trinkets usually roll Weapon Damage. The test Carapace set is available on Rare and Epic items. Its cumulative bonuses are +5 Weapon Damage at two pieces, +100 Deflect Rating at four, and +100 Brutal Strike Rating at six.
+The test vendor carries every slot at all six qualities, plus one Carapace set piece per slot. Common is grey, Uncommon green, Rare blue, Superior gold, Epic purple and Legendary orange. Set pieces use red regardless of quality. Common, Uncommon, Rare, Superior, Epic and Legendary have one through six distinct stat lines. Weapons always roll Weapon Damage, boots always roll Movement Speed and trinkets usually roll Weapon Damage. The test Carapace set uses Rare stat rolls and consists of Fists, Helmet, Chest, Belt, Boots and Shell. Its cumulative bonuses are +5 Weapon Damage at two pieces, +100 Deflect Rating at four, and +100 Brutal Strike Rating at six.
 
 The HeroEquipment section in DefaultGame.ini controls Roach's starting stats. Flat Weapon Damage adds to the punch roll before a critical strike multiplies it by 150% or a brutal strike multiplies it by 300%. Brutal rolls only follow a critical hit. Gear recovery triggers once per successful attack, including a cleave. Basic Punch also generates its base 22 Energy.
 
@@ -115,7 +115,7 @@ The Training Room contains three Skeleton Knights from *Justice's Lore*:
 
 They occupy different areas of the map and use the same basic melee behavior in the first prototype.
 
-- Defeating the normal and strong Skeleton Knights provides enough XP to reach level 2.
+- For testing, each knight drops three XP orbs. Walk through them to collect 1.5% of a level each, or 4.5% per knight.
 - The elite guarantees one gear item.
 - Any enemy may drop gear at a lower probability.
 - XP always drops.
@@ -138,6 +138,6 @@ When Roach reaches zero health:
 - Gear remains on the ground for six minutes if not picked up. Click the glowing cutout to collect it.
 - The weapon, head, chest, belt, boots and trinket use Roach's fists, helmet, chest armor, belt, boots and shell. The sheet background and pickup glow show quality. Red takes precedence for set items.
 - XP disappears after one minute.
-- XP orbs shrink and lose value every ten seconds.
+- Test orbs retain their full value until they expire.
 - Gear and Blings must be manually picked up.
 - A future menu option may enable automatic Blings pickup.

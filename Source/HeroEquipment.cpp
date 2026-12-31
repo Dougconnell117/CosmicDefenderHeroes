@@ -8,6 +8,8 @@ namespace
     constexpr int32 SlotCount = static_cast<int32>(EGearSlot::Count);
     constexpr int32 QualityCount = static_cast<int32>(EGearQuality::Count);
     const FName TrialSet(TEXT("Carapace"));
+    const TCHAR* CostumeParts[] = {TEXT("Fists"), TEXT("Helmet"), TEXT("Chest"), TEXT("Belt"), TEXT("Boots"), TEXT("Shell")};
+    static_assert(UE_ARRAY_COUNT(CostumeParts) == SlotCount);
 }
 
 const TCHAR* UHeroEquipment::SlotName(EGearSlot Slot)
@@ -52,9 +54,7 @@ FString UHeroEquipment::FormatStat(EHeroStat Stat, float Value)
 
 UHeroEquipment::UHeroEquipment()
 {
-    const TCHAR* Art[] = {TEXT("Fists"), TEXT("Helmet"), TEXT("Chest"), TEXT("Belt"), TEXT("Boots"), TEXT("Shell")};
-    static_assert(UE_ARRAY_COUNT(Art) == SlotCount);
-    for (const TCHAR* Name : Art)
+    for (const TCHAR* Name : CostumeParts)
     {
         ConstructorHelpers::FObjectFinder<UTexture2D> Icon(*FString::Printf(TEXT("/Game/Characters/Roach/Gear/T_%s"), Name));
         Icons.Add(Icon.Object);
@@ -73,6 +73,8 @@ FLinearColor FHeroGear::GetColor() const
 
 FString FHeroGear::GetName() const
 {
+    if (!SetName.IsNone())
+        return FString::Printf(TEXT("%s %s"), *SetName.ToString(), CostumeParts[static_cast<int32>(Slot)]);
     return FString::Printf(TEXT("%s %s"), UHeroEquipment::QualityName(Quality), UHeroEquipment::SlotName(Slot));
 }
 
@@ -102,10 +104,7 @@ void UHeroEquipment::Initialize(FSubsystemCollectionBase& Collection)
     }
     for (int32 Slot = 0; Slot < SlotCount; ++Slot)
     {
-        for (const auto Grade : {EGearQuality::Rare, EGearQuality::Epic})
-        {
-            Stock.Add(RollGear(static_cast<EGearSlot>(Slot), Grade, 1, TrialSet));
-        }
+        Stock.Add(RollGear(static_cast<EGearSlot>(Slot), EGearQuality::Rare, 1, TrialSet));
     }
 }
 

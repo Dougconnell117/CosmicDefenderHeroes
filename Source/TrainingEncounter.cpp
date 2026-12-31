@@ -7,6 +7,7 @@
 #include "Animation/AnimNodeBase.h"
 #include "Animation/AnimationPoseData.h"
 #include "Components/BoxComponent.h"
+#include "Components/SphereComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -163,10 +164,20 @@ void ATrainingGear::SetItem(const FHeroGear& Gear, UTexture2D* Art)
 
 ATrainingXP::ATrainingXP()
 {
+    auto* Trigger = CreateDefaultSubobject<USphereComponent>(TEXT("Pickup"));
+    SetRootComponent(Trigger);
+    Trigger->InitSphereRadius(44.f);
+    Trigger->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    Trigger->SetCollisionResponseToAllChannels(ECR_Ignore);
+    Trigger->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
+    Trigger->SetGenerateOverlapEvents(true);
+    Trigger->SetCanEverAffectNavigation(false);
+    Trigger->OnComponentBeginOverlap.AddDynamic(this, &ATrainingXP::Collect);
+
     auto* Orb = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("XP"));
-    SetRootComponent(Orb);
+    Orb->SetupAttachment(Trigger);
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere"));
-    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Glow(TEXT("/Game/Characters/Knights/M_BlueAura"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Glow(TEXT("/Game/Characters/Knights/M_TrainingXP"));
     Orb->SetStaticMesh(Sphere.Object);
     Orb->SetMaterial(0, Glow.Object);
     Orb->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -174,6 +185,15 @@ ATrainingXP::ATrainingXP()
     Orb->SetCastShadow(false);
     Orb->SetRelativeScale3D(FVector(0.32));
     InitialLifeSpan = 60.f;
+}
+
+void ATrainingXP::Collect(UPrimitiveComponent*, AActor* Other, UPrimitiveComponent*, int32, bool, const FHitResult&)
+{
+    auto* Hero = Cast<ACharacter>(Other);
+    auto* Player = Hero ? Cast<APortalPlayerController>(Hero->GetController()) : nullptr;
+    if (!Player || Player->GetCombat()->GetHealth() <= 0.f || IsActorBeingDestroyed()) return;
+    Player->GetCombat()->CollectTrainingXP();
+    Destroy();
 }
 
 FAnimInstanceProxy* UKnightAnimation::CreateAnimInstanceProxy()
@@ -451,11 +471,12 @@ void ATrainingKnight::Defeat()
             Drop->SetItem(Equipment->RollGear(Slot, Quality, 1), Equipment->GetIcon(Slot));
         }
     }
-    if (auto* Orb = GetWorld()->SpawnActor<ATrainingXP>(GetActorLocation() - FVector(0,0,48), FRotator::ZeroRotator))
+    const FVector Origin = GetActorLocation() - FVector(0, 0, 48);
+    for (int32 Index = -1; Index <= 1; ++Index)
     {
-        Orb->Value = Tier.XP;
-        Orb->Tier = Tier.Name;
-        Orb->SetActorScale3D(FVector(0.32 * FMath::Sqrt(Tier.XP / 40.f)));
+        const FVector Position = Origin + FVector(Index * 110, -55, 0);
+        if (auto* Orb = GetWorld()->SpawnActor<ATrainingXP>(Position, FRotator::ZeroRotator))
+            Orb->Tier = Tier.Name;
     }
 }
 

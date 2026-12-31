@@ -290,6 +290,11 @@ void UHeroCombat::Respawn()
     NextAttack = ShieldReady = MedkitReady = 0.f;
 }
 
+void UHeroCombat::CollectTrainingXP()
+{
+    LevelProgress = FMath::Min(1.f, LevelProgress + 0.015f);
+}
+
 FString UHeroCombat::GetBasicDamageRange() const
 {
     const int32 Bonus = FMath::RoundToInt(Equipment->GetTotal()[EHeroStat::WeaponDamage]);

@@ -85,8 +85,12 @@ class ATrainingXP : public AActor
 
 public:
     ATrainingXP();
-    int32 Value = 0;
     FName Tier;
+
+private:
+    UFUNCTION()
+    void Collect(UPrimitiveComponent* Trigger, AActor* Other, UPrimitiveComponent* OtherComponent,
+        int32 BodyIndex, bool bFromSweep, const FHitResult& Hit);
 };
 
 UCLASS(Config=Game)
