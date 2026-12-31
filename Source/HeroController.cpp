@@ -298,7 +298,14 @@ void APortalPlayerController::PlayerTick(float DeltaTime)
             Combat->AimStationary(Hit, EHeroAbility::Empty);
         }
     }
+    const bool bFollowingEnemy = bLeftHeld && !bShiftHeld && !Combat->IsStationary() && Combat->GetTarget();
     Combat->Update(DeltaTime);
+    if (bFollowingEnemy && !Combat->GetTarget() && !Combat->IsDashing())
+    {
+        // A kill can clear the target while the original mouse press is still held.
+        bMovingByClick = true;
+        NextMoveUpdate = 0.f;
+    }
     if (PendingLoot.IsValid() && !Combat->IsDashing())
     {
         const FVector Position = PendingLoot->GetActorLocation();
@@ -325,11 +332,19 @@ void APortalPlayerController::MoveToCursor()
     FHitResult Hit;
     auto* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
     FNavLocation Goal;
-    if (!Nav || !GetHitResultUnderCursor(ECC_Visibility, true, Hit) || Cast<ALevelPortal>(Hit.GetActor()) ||
-        !Nav->ProjectPointToNavigation(Hit.ImpactPoint, Goal, FVector(200, 200, 250), &GetNavAgentPropertiesRef()))
+    if (!Nav || !GetHitResultUnderCursor(ECC_Visibility, true, Hit) || Cast<ALevelPortal>(Hit.GetActor()))
     {
         return;
     }
+    // While steering, aim through a card rather than treating it as the destination.
+    if (Cast<ATrainingLoot>(Hit.GetActor()))
+    {
+        FCollisionQueryParams Query;
+        Query.AddIgnoredActor(GetPawn());
+        Query.AddIgnoredActor(Hit.GetActor());
+        if (!GetWorld()->LineTraceSingleByChannel(Hit, Hit.TraceStart, Hit.TraceEnd, ECC_Visibility, Query)) return;
+    }
+    if (!Nav->ProjectPointToNavigation(Hit.ImpactPoint, Goal, FVector(200, 200, 250), &GetNavAgentPropertiesRef())) return;
     if (!LastDestination.Equals(Goal.Location, 10.f) || !IsFollowingAPath())
     {
         LastDestination = Goal.Location;

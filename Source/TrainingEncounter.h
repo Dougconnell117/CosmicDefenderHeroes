@@ -28,7 +28,26 @@ protected:
 };
 
 UCLASS(Abstract)
-class ATrainingLoot : public AActor
+class ATrainingDrop : public AActor
+{
+    GENERATED_BODY()
+
+public:
+    void Launch(const FVector& Destination);
+    virtual void Tick(float DeltaSeconds) override;
+
+protected:
+    bool IsFlying() const { return FlightTime < FlightDuration; }
+
+private:
+    static constexpr float FlightDuration = 0.42f;
+    float FlightTime = FlightDuration;
+    FVector LaunchPoint = FVector::ZeroVector;
+    FVector LandingPoint = FVector::ZeroVector;
+};
+
+UCLASS(Abstract)
+class ATrainingLoot : public ATrainingDrop
 {
     GENERATED_BODY()
 
@@ -106,7 +125,7 @@ private:
 };
 
 UCLASS()
-class ATrainingXP : public AActor
+class ATrainingXP : public ATrainingDrop
 {
     GENERATED_BODY()
 

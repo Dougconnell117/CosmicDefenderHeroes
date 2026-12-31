@@ -129,8 +129,42 @@ void ATrainingLaserGrid::Open()
     Destroy();
 }
 
+void ATrainingDrop::Launch(const FVector& Destination)
+{
+    LaunchPoint = GetActorLocation();
+    LandingPoint = Destination;
+    FHitResult Wall;
+    if (GetWorld()->LineTraceSingleByChannel(Wall, LaunchPoint,
+        FVector(Destination.X, Destination.Y, LaunchPoint.Z), ECC_WorldStatic))
+    {
+        LandingPoint = Wall.ImpactPoint + Wall.ImpactNormal * 55.f;
+        LandingPoint.Z = Destination.Z;
+    }
+    FlightTime = 0.f;
+    SetActorEnableCollision(false);
+    SetActorTickEnabled(true);
+}
+
+void ATrainingDrop::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    if (!IsFlying()) return;
+    FlightTime = FMath::Min(FlightDuration, FlightTime + DeltaSeconds);
+    const float Alpha = FlightTime / FlightDuration;
+    FVector Position = FMath::Lerp(LaunchPoint, LandingPoint, Alpha);
+    Position.Z += 4.f * Alpha * (1.f - Alpha) * 85.f;
+    SetActorLocation(Position);
+    if (!IsFlying())
+    {
+        SetActorEnableCollision(true);
+        if (!IsA<ATrainingXP>()) SetActorTickEnabled(false);
+    }
+}
+
 ATrainingLoot::ATrainingLoot()
 {
+    PrimaryActorTick.bCanEverTick = true;
+    PrimaryActorTick.bStartWithTickEnabled = false;
     auto* Box = CreateDefaultSubobject<UBoxComponent>(TEXT("Pickup"));
     SetRootComponent(Box);
     Box->SetBoxExtent(FVector(48, 48, 6));
@@ -256,6 +290,7 @@ ATrainingXP::ATrainingXP()
 void ATrainingXP::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    if (IsFlying() || IsActorBeingDestroyed()) return;
     constexpr float PullRadius = 240.f;
     constexpr float PullSpeed = 750.f;
     const FVector Origin = GetActorLocation();
@@ -550,14 +585,19 @@ void ATrainingKnight::Defeat()
     Play(Death, false);
     SetLifeSpan(Death ? Death->GetPlayLength() + 0.4f : 1.f);
     if (Grid.IsValid()) Grid->Open();
+    const FVector LaunchPoint = GetActorLocation() + FVector(0, 0, 32);
+    FActorSpawnParameters Spawn;
+    Spawn.bDeferConstruction = true;
     if (Player.IsValid())
     {
         const FVector Ground = GetActorLocation() - FVector(0, 0, 92);
-        GetWorld()->SpawnActor<ATrainingBling>(Ground + FVector(0, 80, 0), FRotator::ZeroRotator);
+        if (auto* Bling = GetWorld()->SpawnActor<ATrainingBling>(LaunchPoint, FRotator::ZeroRotator))
+            Bling->Launch(Ground + FVector(0, 130, 0));
         for (int32 Side : {-1, 1})
         {
-            auto* Drop = GetWorld()->SpawnActor<ATrainingGear>(Ground + FVector(Side * 125, 80, 0), FRotator::ZeroRotator);
+            auto* Drop = GetWorld()->SpawnActor<ATrainingGear>(LaunchPoint, FRotator::ZeroRotator);
             if (!Drop) continue;
+            Drop->Launch(Ground + FVector(Side * 155, 85, 0));
             const auto Slot = static_cast<EGearSlot>(FMath::RandRange(0, 5));
             const auto Quality = static_cast<EGearQuality>(FMath::RandRange(0, 5));
             auto* Equipment = Player->GetCombat()->GetEquipment();
@@ -567,9 +607,13 @@ void ATrainingKnight::Defeat()
     const FVector Origin = GetActorLocation() - FVector(0, 0, 48);
     for (int32 Index = -1; Index <= 1; ++Index)
     {
-        const FVector Position = Origin + FVector(Index * 110, -55, 0);
-        if (auto* Orb = GetWorld()->SpawnActor<ATrainingXP>(Position, FRotator::ZeroRotator))
+        const FVector Position = Origin + FVector(Index * 115, -85, 0);
+        if (auto* Orb = GetWorld()->SpawnActor<ATrainingXP>(LaunchPoint, FRotator::ZeroRotator, Spawn))
+        {
             Orb->Tier = Tier.Name;
+            Orb->Launch(Position);
+            Orb->FinishSpawning(FTransform(LaunchPoint));
+        }
     }
 }
 

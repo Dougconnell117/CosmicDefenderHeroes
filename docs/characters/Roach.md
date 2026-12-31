@@ -50,7 +50,7 @@ Roach starts every new character at level 1.
 
 At level 1:
 
-- **Left click:** basic melee attack; generates Energy. Roach starts with 500 of 500 Energy.
+- **Left click:** basic melee attack; generates Energy. Holding left click through a kill resumes movement toward the cursor. Click a drop separately to collect it. Roach starts with 500 of 500 Energy.
 - **Right click:** dash
 - **A:** stronger power punch; spends Energy
 - **M:** medkit restores 30% of maximum health with a 10-second cooldown. It requires missing health and a fresh press.
@@ -115,7 +115,7 @@ The Training Room contains three Skeleton Knights from *Justice's Lore*:
 
 They occupy different areas of the map and use the same basic melee behavior in the first prototype.
 
-- For testing, each knight drops three XP orbs, two gear items and one Bling.
+- For testing, each knight launches three XP orbs, two gear items and one Bling in a short outward arc. Pickup starts after landing.
 - XP orbs move toward a living hero within 240 cm. Each grants 1.5% of a level, or 4.5% per knight.
 - A sparkling pile of four to six silver and gold coins counts as one Bling. Click gear and Blings to collect them. The character sheet shows the current Blings balance.
 
