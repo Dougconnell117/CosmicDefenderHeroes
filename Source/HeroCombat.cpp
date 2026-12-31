@@ -122,9 +122,7 @@ void UHeroCombat::Initialize(APortalPlayerController* Owner)
 {
     Controller = Owner;
     Equipment = Owner->GetLocalPlayer()->GetSubsystem<UHeroEquipment>();
-    Level = Equipment->HeroLevel;
-    XP = Equipment->XP;
-    LevelProgress = Level == 60 ? 1.f : XP / GetXPRequired();
+    ReloadProgress();
     if (UGameplayStatics::GetCurrentLevelName(this) == TEXT("MainBase"))
     {
         const FVector Position = Owner->GetCharacter()->GetActorLocation() + FVector(0, 220, 0);
@@ -309,6 +307,13 @@ float UHeroCombat::GetXPRequired() const
     return 2000.f * FMath::Pow(1.75f, static_cast<float>(Level - 1));
 }
 
+void UHeroCombat::ReloadProgress()
+{
+    Level = Equipment->HeroLevel;
+    XP = Equipment->XP;
+    LevelProgress = Level == 60 ? 1.f : XP / GetXPRequired();
+}
+
 void UHeroCombat::AddXP(float Amount)
 {
     if (Amount <= 0.f || Level >= 60) return;
@@ -320,6 +325,7 @@ void UHeroCombat::AddXP(float Amount)
     }
     Equipment->HeroLevel = Level;
     Equipment->XP = XP;
+    Equipment->SaveProgress();
     LevelProgress = Level == 60 ? 1.f : FMath::Clamp(XP / GetXPRequired(), 0.f, 1.f);
 }
 

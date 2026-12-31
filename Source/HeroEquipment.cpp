@@ -1,4 +1,7 @@
 #include "HeroEquipment.h"
+#include "Kismet/GameplayStatics.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 #include "Engine/Texture2D.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -77,6 +80,14 @@ FLinearColor FHeroGear::GetColor() const
     return SetName.IsNone() ? UHeroEquipment::QualityColor(Quality) : FLinearColor(1.f, 0.01f, 0.02f);
 }
 
+FString FHeroGear::BindingText() const
+{
+    FString Label = bAccountBound ? TEXT("Account bound") : TEXT("Binds on equip");
+    if (!RequiredHero.IsNone()) Label += TEXT("  |  ") + RequiredHero.ToString() + TEXT(" only");
+    else if (bLockToHeroOnEquip) Label += TEXT("  |  Locks to first hero");
+    return Label;
+}
+
 FString FHeroGear::GetName() const
 {
     if (!SetName.IsNone())
@@ -106,6 +117,7 @@ void UHeroEquipment::Initialize(FSubsystemCollectionBase& Collection)
     Base[EHeroStat::DefenseRating] = DefenseRating;
     Base[EHeroStat::DeflectRating] = DeflectRating;
     Total = Base;
+    LoadProgress();
     for (int32 Slot = 0; Slot < SlotCount; ++Slot)
     {
         for (int32 Quality = 0; Quality < QualityCount; ++Quality)
@@ -128,6 +140,7 @@ FHeroGear UHeroEquipment::RollGear(EGearSlot Slot, EGearQuality Quality, int32 L
     Result.ItemLevel = FMath::Max(1, Level);
     Result.BlingValue = 1 + Result.ItemLevel - 1 + static_cast<int32>(Quality);
     Result.SetName = SetName;
+    if (!SetName.IsNone()) Result.RequiredHero = TEXT("Roach");
     TArray<EHeroStat> Pool;
     for (int32 Index = 0; Index < StatCount; ++Index) Pool.Add(static_cast<EHeroStat>(Index));
     const int32 Lines = static_cast<int32>(Quality) + 1;
@@ -182,6 +195,104 @@ FHeroStats UHeroEquipment::Preview(const FHeroGear& Candidate) const
     return Calculate(Items);
 }
 
+namespace
+{
+    constexpr const TCHAR* SaveSlot = TEXT("RoachProgress");
+    struct FProgress
+    {
+        int32 Version = 2;
+        int32 Level = 1;
+        float XP = 0;
+        int32 Blings = 0;
+        uint8 Quest = 0;
+        TArray<FHeroGear> Bag, Worn;
+
+        bool Serialize(FArchive& Ar)
+        {
+            Ar << Version << Level << XP << Blings << Quest;
+            if (Ar.IsError() || (Version != 1 && Version != 2) || Level < 1 || Level > 60 || !FMath::IsFinite(XP)
+                || XP < 0 || Blings < 0 || Quest > 3) return false;
+            for (auto* Items : {&Bag, &Worn})
+            {
+                int32 Count = Items->Num();
+                Ar << Count;
+                if (Count < 0 || Count > 100000 || (Items == &Worn && Count > SlotCount)) return false;
+                Items->SetNum(Count);
+                for (auto& Item : *Items)
+                {
+                    uint8 Slot = uint8(Item.Slot), Quality = uint8(Item.Quality);
+                    FString Set = Item.SetName.ToString();
+                    int32 Lines = Item.Bonuses.Num();
+                    Ar << Slot << Quality << Item.ItemLevel << Item.BlingValue << Set << Lines;
+                    if (Ar.IsError() || Slot >= SlotCount || Quality >= QualityCount || Lines < 0 || Lines > StatCount
+                        || Item.ItemLevel < 1 || Item.ItemLevel > 60 || Item.BlingValue < 1 || Set.Len() > 64) return false;
+                    Item.Slot = EGearSlot(Slot);
+                    Item.Quality = EGearQuality(Quality);
+                    Item.SetName = FName(*Set);
+                    if (Version >= 2)
+                    {
+                        uint8 Flags = (Item.bAccountBound ? 1 : 0) | (Item.bLockToHeroOnEquip ? 2 : 0);
+                        FString Hero = Item.RequiredHero.ToString();
+                        Ar << Flags << Hero;
+                        if (Ar.IsError() || Flags > 3 || Hero.Len() > 64) return false;
+                        Item.bAccountBound = (Flags & 1) != 0;
+                        Item.bLockToHeroOnEquip = (Flags & 2) != 0;
+                        Item.RequiredHero = FName(*Hero);
+                    }
+                    else if (!Item.SetName.IsNone()) Item.RequiredHero = TEXT("Roach");
+                    if (Items == &Worn) Item.bAccountBound = true;
+                    Item.Bonuses.SetNum(Lines);
+                    for (auto& Bonus : Item.Bonuses)
+                    {
+                        uint8 Stat = uint8(Bonus.Stat);
+                        Ar << Stat << Bonus.Value;
+                        if (Stat >= StatCount || !FMath::IsFinite(Bonus.Value)) return false;
+                        Bonus.Stat = EHeroStat(Stat);
+                    }
+                }
+            }
+            return !Ar.IsError();
+        }
+    };
+}
+
+void UHeroEquipment::SaveProgress() const
+{
+    FProgress Data{2, HeroLevel, XP, Blings, uint8(TrainingQuest), Bag, Worn};
+    TArray<uint8> Bytes;
+    FMemoryWriter Writer(Bytes);
+    if (!Data.Serialize(Writer) || !UGameplayStatics::SaveDataToSlot(Bytes, SaveSlot, 0))
+        UE_LOG(LogTemp, Error, TEXT("Could not save Roach progression"));
+}
+
+void UHeroEquipment::LoadProgress()
+{
+    TArray<uint8> Bytes;
+    if (!UGameplayStatics::LoadDataFromSlot(Bytes, SaveSlot, 0)) return;
+    FMemoryReader Reader(Bytes);
+    FProgress Data;
+    if (!Data.Serialize(Reader) || !Reader.AtEnd()) return;
+    HeroLevel = Data.Level;
+    XP = Data.XP;
+    Blings = Data.Blings;
+    TrainingQuest = EQuest(Data.Quest);
+    Bag = MoveTemp(Data.Bag);
+    Worn = MoveTemp(Data.Worn);
+    Recalculate();
+}
+
+void UHeroEquipment::ResetProgress()
+{
+    HeroLevel = 1;
+    XP = 0;
+    Blings = 0;
+    TrainingQuest = EQuest::Available;
+    Bag.Reset();
+    Worn.Reset();
+    Recalculate();
+    SaveProgress();
+}
+
 void UHeroEquipment::Recalculate()
 {
     Total = Calculate(Worn);
@@ -195,16 +306,27 @@ void UHeroEquipment::TakeStock(int32 Index)
 void UHeroEquipment::AddGear(const FHeroGear& Item)
 {
     Bag.Add(Item);
+    SaveProgress();
 }
 
 void UHeroEquipment::Equip(int32 Index)
 {
     if (!Bag.IsValidIndex(Index)) return;
-    const FHeroGear Item = Bag[Index];
+    FHeroGear Item = Bag[Index];
+    const FName Hero(TEXT("Roach"));
+    if (!Item.CanEquip(Hero)) return;
+    Item.bAccountBound = true;
+    if (Item.bLockToHeroOnEquip) Item.RequiredHero = Hero;
     Bag.RemoveAt(Index);
-    Unequip(Item.Slot);
+    const int32 Previous = Worn.IndexOfByPredicate([&Item](const FHeroGear& Other) { return Other.Slot == Item.Slot; });
+    if (Previous != INDEX_NONE)
+    {
+        Bag.Add(Worn[Previous]);
+        Worn.RemoveAt(Previous);
+    }
     Worn.Add(Item);
     Recalculate();
+    SaveProgress();
 }
 
 void UHeroEquipment::Unequip(EGearSlot Slot)
@@ -214,6 +336,7 @@ void UHeroEquipment::Unequip(EGearSlot Slot)
     Bag.Add(Worn[Index]);
     Worn.RemoveAt(Index);
     Recalculate();
+    SaveProgress();
 }
 
 float UHeroEquipment::RatingFraction(EHeroStat Stat) const

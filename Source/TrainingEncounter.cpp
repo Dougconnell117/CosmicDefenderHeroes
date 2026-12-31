@@ -219,6 +219,7 @@ void AQuestTerminal::Collect(UHeroEquipment& Equipment)
             Player->GetCombat()->AddXP(1500);
         }
     }
+    Equipment.SaveProgress();
     Refresh(Equipment);
 }
 
@@ -651,6 +652,7 @@ void ATrainingKnight::Defeat()
         auto* Equipment = Player->GetCombat()->GetEquipment();
         using Quest = UHeroEquipment::EQuest;
         if (Equipment->TrainingQuest == Quest::Accepted) Equipment->TrainingQuest = Quest::Ready;
+        Equipment->SaveProgress();
         for (TActorIterator<ALevelPortal> It(GetWorld()); It; ++It)
         {
             It->SpawnBossExit(FVector(3250, 180, 110));
@@ -675,7 +677,7 @@ void ATrainingKnight::Defeat()
             const auto Slot = static_cast<EGearSlot>(FMath::RandRange(0, 5));
             const auto Quality = static_cast<EGearQuality>(FMath::RandRange(0, 5));
             auto* Equipment = Player->GetCombat()->GetEquipment();
-            Drop->SetItem(Equipment->RollGear(Slot, Quality, 1), Equipment->GetIcon(Slot));
+            Drop->SetItem(Equipment->RollGear(Slot, Quality, Equipment->HeroLevel), Equipment->GetIcon(Slot));
         }
     }
     const FVector Origin = GetActorLocation() - FVector(0, 0, 48);

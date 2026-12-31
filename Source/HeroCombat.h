@@ -101,6 +101,7 @@ public:
     float GetEnergy() const { return Energy; }
     void CollectTrainingXP();
     void AddXP(float Amount);
+    void ReloadProgress();
     int32 GetLevel() const { return Level; }
     float GetXP() const { return XP; }
     float GetXPRequired() const;

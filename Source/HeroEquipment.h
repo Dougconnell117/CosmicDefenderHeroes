@@ -39,6 +39,12 @@ struct FHeroGear
     EGearQuality Quality = EGearQuality::Common;
     int32 ItemLevel = 1;
     int32 BlingValue = 1;
+    bool bAccountBound = false;
+    bool bLockToHeroOnEquip = false;
+    FName RequiredHero;
+    bool CanTradeOrDrop() const { return !bAccountBound; }
+    bool CanEquip(FName Hero) const { return RequiredHero.IsNone() || RequiredHero == Hero; }
+    FString BindingText() const;
     FName SetName;
     TArray<FGearBonus> Bonuses;
     FString GetName() const;
@@ -71,7 +77,9 @@ public:
     float RollDamage(float Damage, float CritRoll, float BrutalRoll) const;
     void TakeStock(int32 Index);
     void AddGear(const FHeroGear& Item);
-    void CollectBling() { ++Blings; }
+    void CollectBling() { ++Blings; SaveProgress(); }
+    void SaveProgress() const;
+    void ResetProgress();
     int32 GetBlings() const { return Blings; }
     void Equip(int32 Index);
     void Unequip(EGearSlot Slot);
@@ -86,6 +94,7 @@ public:
 
 private:
     void Recalculate();
+    void LoadProgress();
     FHeroStats Calculate(const TArray<FHeroGear>& Items) const;
     UPROPERTY(Config)
     float CriticalChance = 5.f;
