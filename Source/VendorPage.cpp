@@ -9,6 +9,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SToolTip.h"
 
@@ -64,6 +65,8 @@ public:
                                 SNew(SVerticalBox)
                                 + SVerticalBox::Slot().AutoHeight()[SAssignNew(Balance,STextBlock).ColorAndOpacity(Gold)]
                                 + SVerticalBox::Slot().AutoHeight().Padding(0,6)[SAssignNew(Reputation,STextBlock)]
+                                + SVerticalBox::Slot().AutoHeight().Padding(0,0,12,0)
+                                [SAssignNew(ProgressBar,SProgressBar).FillColorAndOpacity(FLinearColor(.12f,.8f,.32f))]
                             ]
                             + SHorizontalBox::Slot().AutoWidth()
                             [
@@ -107,6 +110,7 @@ private:
     TSharedPtr<SScrollBox> List;
     TSharedPtr<SDonationBox> Donation;
     TSharedPtr<STextBlock> Balance, Reputation, Status;
+    TSharedPtr<SProgressBar> ProgressBar;
     FSlateBrush Icons[int32(EGearSlot::Count)];
     const FLinearColor Gold{1.f,.54f,.13f};
     bool bBuyback = false;
@@ -169,7 +173,11 @@ private:
     {
         Revision = Equipment->GetBagRevision();
         Balance->SetText(FText::FromString(FString::Printf(TEXT("%d Blings"),Equipment->GetBlings())));
-        Reputation->SetText(FText::FromString(FString::Printf(TEXT("Reputation  %d"),Equipment->GetVendorReputation())));
+        const FVendorProgress Progress = Equipment->GetVendorProgress();
+        Reputation->SetText(FText::FromString(Progress.IsMax() ? TEXT("Reputation  Lv. 20  MAX") :
+            FString::Printf(TEXT("Reputation  Lv. %d    %d / %d XP"),Progress.Level,Progress.XP,Progress.Required)));
+        ProgressBar->SetPercent(Progress.IsMax() ? 1.f : float(Progress.XP) / Progress.Required);
+        Donation->SetContent(Label(Progress.IsMax() ? TEXT("Max level") : TEXT("Donate"), FLinearColor::White, 11));
         const auto& Items = bBuyback ? Equipment->GetBuyback() : Equipment->GetStock();
         Status->SetText(FText::FromString(bBuyback ? TEXT("Buyback") : TEXT("Store")));
         List->ClearChildren();

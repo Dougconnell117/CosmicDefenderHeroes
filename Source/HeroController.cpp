@@ -1,5 +1,6 @@
 #include "LevelPortal.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SSlider.h"
 #include "Components/TextRenderComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMeshActor.h"
@@ -233,6 +234,7 @@ void APortalPlayerController::RequestDonation(int32 Index)
 {
     auto* Gear = Combat->GetEquipment();
     if (!VendorPage || DonationPrompt || !Gear->GetBag().IsValidIndex(Index)) return;
+    if (Gear->GetVendorProgress().IsMax()) return;
     const auto& Item = Gear->GetBag()[Index];
     if (!Gear->WarnOnSetDonation() || Item.SetName.IsNone())
     {
@@ -288,6 +290,7 @@ void APortalPlayerController::ToggleOptions()
         return;
     }
     const TWeakObjectPtr<UHeroEquipment> Gear = Combat->GetEquipment();
+    const auto TestLevel = MakeShared<int32>(Combat->GetLevel());
     OptionsPage = SNew(SBorder).HAlign(HAlign_Center).VAlign(VAlign_Center)
         .BorderBackgroundColor(FLinearColor(0,0,0,.55f))
         .OnMouseButtonDown_Lambda([](const FGeometry&,const FPointerEvent&) { return FReply::Handled(); })
@@ -306,6 +309,38 @@ void APortalPlayerController::ToggleOptions()
                         if (Gear.IsValid()) Gear->SetDonationWarning(State == ECheckBoxState::Checked);
                     })
                     [SNew(STextBlock).Text(FText::FromString(TEXT("Confirm set piece donations")))]
+                ]
+                + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,8)
+                [
+                    SNew(STextBlock).Text_Lambda([TestLevel]
+                    {
+                        return FText::FromString(FString::Printf(TEXT("Test level   %d / 60"), *TestLevel));
+                    })
+                ]
+                + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,8)
+                [
+                    SNew(SSlider).MinValue(1).MaxValue(60).StepSize(1).MouseUsesStep(true)
+                    .Value_Lambda([TestLevel] { return float(*TestLevel); })
+                    .OnValueChanged_Lambda([TestLevel](float Value) { *TestLevel = FMath::RoundToInt(Value); })
+                ]
+                + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,8)
+                [SNew(STextBlock).Text(FText::FromString(TEXT("Testing disables autosave until you restart the game.")))]
+                + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,12)
+                [
+                    SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("Apply test level")))
+                    .OnClicked_Lambda([this,TestLevel]
+                    {
+                        if (Combat->CanEditPowers())
+                        {
+                            CloseVendor();
+                            PendingLoot.Reset();
+                            bMovingByClick = bResumeClick = false;
+                            Combat->SetTestLevel(*TestLevel);
+                            ToggleOptions();
+                        }
+                        return FReply::Handled();
+                    })
+                    .IsEnabled_Lambda([this] { return Combat->CanEditPowers(); })
                 ]
                 + SVerticalBox::Slot().AutoHeight()
                 [SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("Close  [Esc]")))

@@ -282,9 +282,18 @@ namespace
     };
 }
 
+void UHeroEquipment::StartLevelTest(int32 NewLevel)
+{
+    bLevelTest = true;
+    HeroLevel = FMath::Clamp(NewLevel, 1, 60);
+    XP = 0;
+    RefreshStock();
+    ++BagRevision;
+}
+
 void UHeroEquipment::SaveProgress() const
 {
-    if (FParse::Param(FCommandLine::Get(), TEXT("CombatPreview"))) return;
+    if (bLevelTest || FParse::Param(FCommandLine::Get(), TEXT("CombatPreview"))) return;
     FProgress Data{5, HeroLevel, XP, Blings, uint8(TrainingQuest), Bag, Worn, Loadout, Buyback, VendorReputation};
     TArray<uint8> Bytes;
     FMemoryWriter Writer(Bytes);
@@ -340,10 +349,26 @@ void UHeroEquipment::SetDonationWarning(bool bEnabled)
     GConfig->Flush(false, GGameUserSettingsIni);
 }
 
+FVendorProgress UHeroEquipment::GetVendorProgress() const
+{
+    FVendorProgress Progress;
+    Progress.XP = VendorReputation;
+    while (!Progress.IsMax())
+    {
+        Progress.Required = FMath::Max(1, VendorXPPerLevel) * Progress.Level;
+        if (Progress.XP < Progress.Required) return Progress;
+        Progress.XP -= Progress.Required;
+        ++Progress.Level;
+    }
+    Progress.XP = Progress.Required = 0;
+    return Progress;
+}
+
 void UHeroEquipment::Donate(int32 Index)
 {
-    if (!Bag.IsValidIndex(Index)) return;
-    VendorReputation += Bag[Index].BlingValue;
+    if (!Bag.IsValidIndex(Index) || GetVendorProgress().IsMax()) return;
+    const int32 Cap = FMath::Max(1, VendorXPPerLevel) * 190;
+    VendorReputation = FMath::Min(Cap, VendorReputation + Bag[Index].BlingValue);
     Bag.RemoveAt(Index);
     ++BagRevision;
     SaveProgress();

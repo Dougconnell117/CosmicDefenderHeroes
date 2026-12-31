@@ -33,6 +33,15 @@ struct FGearBonus
     float Value;
 };
 
+struct FVendorProgress
+{
+    static constexpr int32 MaxLevel = 20;
+    int32 Level = 1;
+    int32 XP = 0;
+    int32 Required = 0;
+    bool IsMax() const { return Level == MaxLevel; }
+};
+
 struct FHeroGear
 {
     EGearSlot Slot = EGearSlot::Weapon;
@@ -62,6 +71,8 @@ public:
     enum class EQuest { Available, Accepted, Ready, Complete };
     EQuest TrainingQuest = EQuest::Available;
     int32 HeroLevel = 1;
+    bool IsLevelTest() const { return bLevelTest; }
+    void StartLevelTest(int32 NewLevel);
     TArray<uint8> Loadout;
     void RefreshStock();
     float XP = 0.f;
@@ -84,7 +95,7 @@ public:
     void Donate(int32 Index);
     bool WarnOnSetDonation() const { return bWarnOnSetDonation; }
     void SetDonationWarning(bool bEnabled);
-    int32 GetVendorReputation() const { return VendorReputation; }
+    FVendorProgress GetVendorProgress() const;
     int32 GetBagRevision() const { return BagRevision; }
     void AddGear(const FHeroGear& Item);
     void CollectBling() { ++Blings; SaveProgress(); }
@@ -148,6 +159,9 @@ private:
     TArray<FHeroGear> Stock;
     int32 Blings = 0;
     int32 VendorReputation = 0;
+    bool bLevelTest = false;
+    UPROPERTY(Config, meta=(ClampMin="1"))
+    int32 VendorXPPerLevel = 50;
     bool bWarnOnSetDonation = true;
     int32 BagRevision = 0;
     TArray<FHeroGear> Bag;

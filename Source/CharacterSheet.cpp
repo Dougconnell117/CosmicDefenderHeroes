@@ -103,7 +103,8 @@ public:
                                 SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold", 15))
                                 .ColorAndOpacity(Muted).Text_Lambda([this]
                                 {
-                                    return FText::FromString(FString::Printf(TEXT("LEVEL  %d"), Equipment.IsValid() ? Equipment->HeroLevel : 1));
+                                    return FText::FromString(FString::Printf(TEXT("%s  %d"), Equipment.IsValid() && Equipment->IsLevelTest()
+                                        ? TEXT("TEST LV.") : TEXT("LEVEL"), Equipment.IsValid() ? Equipment->HeroLevel : 1));
                                 })
                             ]
                         ]
@@ -111,6 +112,12 @@ public:
                         [
                             SNew(SButton).ButtonStyle(FCoreStyle::Get(), "NoBorder").IsFocusable(false)
                             .OnClicked_Lambda([this] { Controller->ToggleCharacterSheet(); return FReply::Handled(); })
+                        ]
+                        + SConstraintCanvas::Slot().Alignment(FVector2D::ZeroVector).Offset(FMargin(32,98,358,44))
+                        [
+                            SNew(SHorizontalBox)
+                            + SHorizontalBox::Slot().Padding(2)[Button(TEXT("Hero"), [this] { bShowStats = false; Refresh(); })]
+                            + SHorizontalBox::Slot().Padding(2)[Button(TEXT("Stats"), [this] { bShowStats = true; Refresh(); })]
                         ]
                         + SConstraintCanvas::Slot().Alignment(FVector2D::ZeroVector).Offset(FMargin(32,148,358,314))
                         [
@@ -173,6 +180,8 @@ private:
     bool bInspectingWorn = false;
     int32 Selected = INDEX_NONE;
     int32 LastRevision = -1;
+    bool bShowStats = false;
+    int32 LastLevel = 0;
 
     static TSharedRef<SWidget> Text(const FString& Value, FLinearColor Color = FLinearColor::White, int32 Size = 10)
     {
@@ -239,23 +248,43 @@ private:
         Details->ClearChildren();
         LastRevision = Equipment->GetBagRevision();
         bShopActive = Controller->IsVendorOpen();
+        LastLevel = Equipment->HeroLevel;
+        const auto Row = [this](const FString& Name, const FString& Value, FLinearColor Tint, int32 Size)
+        {
+            Stats->AddSlot().FillHeight(1)
+            [
+                SNew(SBorder).Padding(8,0).VAlign(VAlign_Center)
+                .BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(.012f,.02f,.03f))
+                [
+                    SNew(SHorizontalBox)
+                    + SHorizontalBox::Slot().FillWidth(1)[Text(Name,Tint,Size)]
+                    + SHorizontalBox::Slot().AutoWidth()[Text(Value,Tint,Size)]
+                ]
+            ];
+        };
+        if (!bShowStats)
+        {
+            const FLinearColor Colors[] = {{1,.08f,.06f},{1,.32f,.06f},{1,.76f,.08f},{.15f,.9f,.23f},{.1f,.55f,1},{.63f,.2f,1}};
+            for (int32 Index = 0; Index < int32(EHeroAttribute::Count); ++Index)
+            {
+                const auto Attribute = EHeroAttribute(Index);
+                Row(UHeroEquipment::AttributeName(Attribute), FString::FromInt(Equipment->GetAttribute(Attribute)), Colors[Index], 16);
+            }
+            Row(TEXT("Level"), FString::FromInt(LastLevel), Colors[4], 15);
+            Row(TEXT("Damage reduction"), FString::Printf(TEXT("%.1f%%"), 100.f * Equipment->RatingFraction(EHeroStat::DefenseRating)), Colors[3], 15);
+            Row(TEXT("Attack damage"), Controller->GetCombat()->GetBasicDamageRange(), Gold, 15);
+        }
         const EHeroStat Order[] = {
             EHeroStat::WeaponDamage, EHeroStat::CritChance, EHeroStat::CritDamage, EHeroStat::BrutalRating,
             EHeroStat::BrutalDamage, EHeroStat::AttackSpeed, EHeroStat::MovementSpeed, EHeroStat::HealthOnHit,
             EHeroStat::EnergyOnHit, EHeroStat::DodgeRating, EHeroStat::DefenseRating, EHeroStat::DeflectRating
         };
-        for (int32 Index = 0; Stats && Index < UE_ARRAY_COUNT(Order); ++Index)
+        for (int32 Index = 0; bShowStats && Index < UE_ARRAY_COUNT(Order); ++Index)
         {
             const auto Stat = Order[Index];
             const FString Value = Stat == EHeroStat::WeaponDamage ? Controller->GetCombat()->GetBasicDamageRange()
                 : UHeroEquipment::FormatStat(Stat, Equipment->GetTotal()[Stat]);
-            const FLinearColor Row = FLinearColor::FromSRGBColor(Index % 2 ? FColor(26,35,44) : FColor(32,45,55));
-            Stats->AddSlot().FillHeight(1).Padding(279,0,0,0)
-            [
-                SNew(SBorder).Padding(FMargin(5,0)).VAlign(VAlign_Center)
-                .BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(Row)
-                [Text(Value, FLinearColor::White, 11)]
-            ];
+            Row(UHeroEquipment::StatName(Stat), Value, FLinearColor::White, 11);
         }
         const FVector2D Positions[] = {{708,148},{437,148},{437,254},{437,360},{708,254},{708,360}};
         const auto& Worn = Equipment->GetWorn();
@@ -413,6 +442,7 @@ private:
             || FSlateApplication::Get().IsDragDropping()) return Top;
         const auto& Slate = FSlateApplication::Get();
         const bool bDonate = Slate.GetModifierKeys().IsAltDown();
+        if (bDonate && Equipment->GetVendorProgress().IsMax()) return Top;
         const FVector2D Position = Geometry.AbsoluteToLocal(Slate.GetCursorPos());
         auto Font = FCoreStyle::GetDefaultFontStyle("Bold", 22);
         Font.OutlineSettings.OutlineSize = 2;
@@ -427,7 +457,7 @@ private:
     {
         SCompoundWidget::Tick(Geometry, Time, DeltaTime);
         if (!Equipment.IsValid()) return;
-        if (LastRevision != Equipment->GetBagRevision() || bShopActive != Controller->IsVendorOpen())
+        if (LastLevel != Equipment->HeroLevel || LastRevision != Equipment->GetBagRevision() || bShopActive != Controller->IsVendorOpen())
         {
             Selected = INDEX_NONE;
             Refresh();

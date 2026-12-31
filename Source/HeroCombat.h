@@ -124,6 +124,7 @@ public:
     void CollectTrainingXP();
     void AddXP(float Amount);
     void ReloadProgress();
+    void SetTestLevel(int32 NewLevel);
     int32 GetLevel() const { return Level; }
     float GetXP() const { return XP; }
     float GetXPRequired() const;
@@ -171,6 +172,7 @@ private:
 
     UPROPERTY(Config, EditAnywhere, Category="Combat")
     TArray<FHeroSlot> Slots;
+    TArray<FHeroSlot> TestLoadout;
     UPROPERTY(Config, EditAnywhere, Category="Combat")
     float AttackRange = 150.f;
     UPROPERTY(Config, EditAnywhere, Category="Combat")

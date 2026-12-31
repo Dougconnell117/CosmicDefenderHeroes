@@ -384,6 +384,31 @@ void UHeroCombat::ReloadProgress()
     LevelProgress = Level == 60 ? 1.f : XP / GetXPRequired();
 }
 
+void UHeroCombat::SetTestLevel(int32 NewLevel)
+{
+    if (!Equipment->IsLevelTest()) TestLoadout = Slots;
+    Equipment->StartLevelTest(NewLevel);
+    ReloadProgress();
+    CancelAttack();
+    Controller->StopMovement();
+    Slots = TestLoadout;
+    for (auto& Slot : Slots)
+    {
+        if ((Slot.Ability == EHeroAbility::Shield && Level < 2) ||
+            (Slot.Ability == EHeroAbility::DashPunch && Level < DashPunchLevel) ||
+            (Slot.Ability == EHeroAbility::EnergyRecovery && Level < RecoveryLevel))
+            Slot.Ability = EHeroAbility::Empty;
+    }
+    if (Level >= 2 && !Slots.ContainsByPredicate([](const FHeroSlot& Slot) { return Slot.Ability == EHeroAbility::Shield; }))
+        UnlockShield();
+    Equipment->Loadout.Reset();
+    for (const auto& Slot : Slots) Equipment->Loadout.Add(uint8(Slot.Ability));
+    Health = GetMaxHealth();
+    Energy = GetMaxEnergy();
+    ShieldPoints = ShieldExpires = ShieldReady = DashPunchReady = RecoveryReady = MedkitReady = 0.f;
+    DashCharges = MaxDashCharges;
+}
+
 void UHeroCombat::AddXP(float Amount)
 {
     if (Amount <= 0.f || Level >= 60) return;
