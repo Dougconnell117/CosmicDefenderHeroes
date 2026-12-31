@@ -100,6 +100,10 @@ public:
     bool HasResources(EHeroAbility Ability) const { return Ability != EHeroAbility::PowerPunch || Energy >= PunchCost; }
     float GetEnergy() const { return Energy; }
     void CollectTrainingXP();
+    void AddXP(float Amount);
+    int32 GetLevel() const { return Level; }
+    float GetXP() const { return XP; }
+    float GetXPRequired() const;
     float GetLevelProgress() const { return LevelProgress; }
     float GetHealth() const { return Health; }
     float GetWaveProgress() const;
@@ -197,6 +201,8 @@ private:
     FVector AimPoint = FVector::ZeroVector;
     float Energy = 0.f;
     float LevelProgress = 0.f;
+    float XP = 0.f;
+    int32 Level = 1;
     float Health = MaxHealth;
     float NextAttack = 0.f;
     float HitAt = 0.f;

@@ -292,7 +292,24 @@ void UHeroCombat::Respawn()
 
 void UHeroCombat::CollectTrainingXP()
 {
-    LevelProgress = FMath::Min(1.f, LevelProgress + 0.015f);
+    AddXP(GetXPRequired() * 0.015f);
+}
+
+float UHeroCombat::GetXPRequired() const
+{
+    return 2000.f * FMath::Pow(1.75f, static_cast<float>(Level - 1));
+}
+
+void UHeroCombat::AddXP(float Amount)
+{
+    if (Amount <= 0.f || Level >= 60) return;
+    XP += Amount;
+    while (Level < 60 && XP >= GetXPRequired())
+    {
+        XP -= GetXPRequired();
+        ++Level;
+    }
+    LevelProgress = FMath::Clamp(XP / GetXPRequired(), 0.f, 1.f);
 }
 
 FString UHeroCombat::GetBasicDamageRange() const
