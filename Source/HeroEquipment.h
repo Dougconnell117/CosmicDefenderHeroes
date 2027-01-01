@@ -64,6 +64,13 @@ struct FHeroGear
     FLinearColor GetColor() const;
 };
 
+struct FStorageTab
+{
+    static constexpr int32 Capacity = 30;
+    FString Name = TEXT("Storage 1");
+    TArray<FHeroGear> Items;
+};
+
 UCLASS(Config=Game)
 class UHeroEquipment : public ULocalPlayerSubsystem
 {
@@ -92,6 +99,10 @@ public:
     float GetPreferredDamageMultiplier() const;
     FHeroStats Preview(const FHeroGear& Candidate) const;
     const TArray<FHeroGear>& GetBag() const { return Bag; }
+    const TArray<FStorageTab>& GetStorage() const { return Storage; }
+    int32 AddStorageTab();
+    void RenameStorageTab(int32 Tab, FString Name);
+    bool TransferStorage(int32 Tab, int32 Index, bool bDeposit);
     const TArray<FHeroGear>& GetWorn() const { return Worn; }
     const TArray<FHeroGear>& GetStock() const { return Stock; }
     const TArray<FHeroGear>& GetBuyback() const { return Buyback; }
@@ -99,7 +110,7 @@ public:
     float RatingFraction(EHeroStat Stat, float Bonus = 0.f) const;
     float GetCriticalChance() const;
     float RollDamage(float Damage, float CritRoll, float BrutalRoll, bool* Critical = nullptr, bool* Brutal = nullptr,
-        float ChanceBonus = 0.f, float Modifier = 1.f, float Stored = 0.f) const;
+        float ChanceBonus = 0.f, float Modifier = 1.f, float Stored = 0.f, float CritBonus = 0.f) const;
     bool Purchase(int32 Index, bool bBuyback);
     void Sell(int32 Index);
     void Donate(int32 Index);
@@ -178,4 +189,5 @@ private:
     TArray<FHeroGear> Bag;
     TArray<FHeroGear> Worn;
     TArray<FHeroGear> Buyback;
+    TArray<FStorageTab> Storage{FStorageTab{}};
 };

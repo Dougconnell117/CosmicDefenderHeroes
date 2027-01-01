@@ -22,6 +22,8 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "InputKeyEventArgs.h"
 #include "NavigationSystem.h"
+#include "NavMesh/NavMeshBoundsVolume.h"
+#include "EngineUtils.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
@@ -31,6 +33,7 @@
 TSharedRef<SWidget> CreateHeroHUD(APortalPlayerController* Controller);
 TSharedRef<SWidget> CreateCharacterSheet(APortalPlayerController* Controller);
 TSharedRef<SWidget> CreateVendorPage(APortalPlayerController* Controller);
+TSharedRef<SWidget> CreateBankPage(APortalPlayerController* Controller);
 TSharedRef<SWidget> CreatePowers(APortalPlayerController* Controller);
 
 APortalPlayerController::APortalPlayerController()
@@ -53,7 +56,14 @@ void APortalPlayerController::BeginPlay()
     Movement->MaxAcceleration = Movement->MaxWalkSpeed * 100.f;
     RespawnPoint = GetCharacter()->GetActorTransform();
     Combat->Initialize(this);
-    if (UGameplayStatics::GetCurrentLevelName(this) == TEXT("MainBase")) SpawnVendor();
+    if (UGameplayStatics::GetCurrentLevelName(this) == TEXT("MainBase"))
+    {
+        SpawnVendor();
+        SpawnBank();
+        if (auto* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
+            for (TActorIterator<ANavMeshBoundsVolume> It(GetWorld()); It; ++It)
+                Nav->OnNavigationBoundsUpdated(*It);
+    }
     CameraArm = GetCharacter()->FindComponentByClass<USpringArmComponent>();
     if (CameraArm.IsValid())
     {
@@ -62,6 +72,7 @@ void APortalPlayerController::BeginPlay()
         CameraArm->SetUsingAbsoluteRotation(true);
         CameraArm->SetWorldRotation(FRotator(-50, 45, 0));
         DesiredZoom = CameraArm->TargetArmLength;
+        NormalCameraTargetOffset = CameraArm->TargetOffset;
     }
     if (UGameViewportClient* Viewport = GetWorld()->GetGameViewport())
     {
@@ -72,6 +83,7 @@ void APortalPlayerController::BeginPlay()
 
 void APortalPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 {
+    CloseBank();
     if (OptionsPage) ToggleOptions();
     CloseVendor();
     if (Powers) TogglePowers();
@@ -89,6 +101,7 @@ void APortalPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 
 void APortalPlayerController::ShowRespawn()
 {
+    CloseBank();
     if (OptionsPage) ToggleOptions();
     CloseVendor();
     if (Powers) TogglePowers();
@@ -134,6 +147,7 @@ void APortalPlayerController::ConfirmRespawn()
 
 void APortalPlayerController::TogglePowers()
 {
+    CloseBank();
     CloseVendor();
     auto* Viewport = GetWorld()->GetGameViewport();
     if (!Viewport) return;
@@ -146,6 +160,39 @@ void APortalPlayerController::TogglePowers()
     if (CharacterSheet) ToggleCharacterSheet();
     Powers = CreatePowers(this);
     Viewport->AddViewportWidgetContent(Powers.ToSharedRef(), 10);
+}
+
+void APortalPlayerController::SpawnBank()
+{
+    auto* Actor = GetWorld()->SpawnActor<AStaticMeshActor>(FVector(-650,-730,70), FRotator::ZeroRotator);
+    if (!Actor) return;
+    Bank = Actor;
+    auto* Body = Actor->GetStaticMeshComponent();
+    Body->SetMobility(EComponentMobility::Movable);
+    Body->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+    Body->SetWorldScale3D(FVector(1.1,1.5,1.4));
+    Body->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+    Body->SetCollisionResponseToAllChannels(ECR_Ignore);
+    Body->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+    Body->SetCanEverAffectNavigation(false);
+    auto* Label = NewObject<UTextRenderComponent>(Actor);
+    Label->SetupAttachment(Body);
+    Label->SetAbsolute(false,true,true);
+    Label->SetRelativeLocation(FVector(0,0,70));
+    Label->SetWorldRotation(FRotator(40,225,0));
+    Label->SetHorizontalAlignment(EHorizTextAligment::EHTA_Center);
+    Label->SetWorldSize(26);
+    Label->SetTextRenderColor(FColor(100,210,255));
+    Label->SetText(FText::FromString(TEXT("Bank")));
+    Label->RegisterComponent();
+}
+
+void APortalPlayerController::CloseBank()
+{
+    if (!BankPage) return;
+    if (auto* Viewport = GetWorld()->GetGameViewport())
+        Viewport->RemoveViewportWidgetContent(BankPage.ToSharedRef());
+    BankPage.Reset();
 }
 
 void APortalPlayerController::SpawnVendor()
@@ -209,6 +256,8 @@ void APortalPlayerController::SpawnVendor()
 
 void APortalPlayerController::UpdateVendor()
 {
+    if (BankPage && (!Bank.IsValid() || FVector::Dist2D(GetPawn()->GetActorLocation(), Bank->GetActorLocation()) > 300.f))
+        CloseBank();
     const bool bNearby = Vendor.IsValid() && FVector::Dist2D(GetPawn()->GetActorLocation(), Vendor->GetActorLocation()) <= 300.f;
     if (!bNearby) CloseVendor();
 }
@@ -352,6 +401,7 @@ void APortalPlayerController::ToggleOptions()
 
 void APortalPlayerController::ToggleCharacterSheet()
 {
+    CloseBank();
     if (Powers) TogglePowers();
     UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
     if (!Viewport) return;
@@ -389,6 +439,11 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
     }
     if (Params.Key == EKeys::Escape)
     {
+        if (BankPage)
+        {
+            if (Params.Event == IE_Pressed) CloseBank();
+            return true;
+        }
         if (Params.Event == IE_Pressed) ToggleOptions();
         return true;
     }
@@ -522,8 +577,25 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
             }
             if (bClick && bHit)
             {
+                if (Bank.IsValid() && Hit.GetActor() == Bank.Get())
+                {
+                    if (FVector::Dist2D(GetPawn()->GetActorLocation(), Bank->GetActorLocation()) > 300.f)
+                        MoveToCursor();
+                    else if (!BankPage)
+                    {
+                        Combat->CancelAttack();
+                        StopMovement();
+                        CloseVendor();
+                        if (Powers) TogglePowers();
+                        if (CharacterSheet) ToggleCharacterSheet();
+                        BankPage = CreateBankPage(this);
+                        GetWorld()->GetGameViewport()->AddViewportWidgetContent(BankPage.ToSharedRef(), 10);
+                    }
+                    return true;
+                }
                 if (Vendor.IsValid() && Hit.GetActor() == Vendor.Get())
                 {
+                    CloseBank();
                     if (FVector::Dist2D(GetPawn()->GetActorLocation(), Vendor->GetActorLocation()) <= 300.f)
                     {
                         Combat->CancelAttack();
@@ -587,10 +659,8 @@ void APortalPlayerController::PlayerTick(float DeltaTime)
 {
     Super::PlayerTick(DeltaTime);
     if (RespawnPrompt && GetWorld()->TimeSeconds >= RespawnAt) ConfirmRespawn();
-    if (CameraArm.IsValid())
-    {
+    if (CameraArm.IsValid() && !Combat->IsStormActive())
         CameraArm->TargetArmLength = FMath::FInterpTo(CameraArm->TargetArmLength, DesiredZoom, DeltaTime, 10.f);
-    }
     if (!GetCharacter() || !IsLocalController() || Combat->GetHealth() <= 0.f)
     {
         return;
@@ -628,6 +698,13 @@ void APortalPlayerController::PlayerTick(float DeltaTime)
     }
     const bool bFollowingEnemy = bLeftHeld && !bShiftHeld && !Combat->IsStationary() && Combat->GetTarget();
     Combat->Update(DeltaTime);
+    if (CameraArm.IsValid())
+    {
+        // TargetOffset is world-space. Cancel the orbit displacement after combat moves Roach.
+        CameraArm->TargetOffset = NormalCameraTargetOffset;
+        if (Combat->IsStormActive())
+            CameraArm->TargetOffset += Combat->GetStormCenter() - GetCharacter()->GetActorLocation();
+    }
     if (bFollowingEnemy && !Combat->GetTarget() && !Combat->IsDashing())
     {
         // A kill can clear the target while the original mouse press is still held.

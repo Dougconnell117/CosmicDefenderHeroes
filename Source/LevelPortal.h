@@ -18,6 +18,7 @@ public:
     bool IsSheetOpen() const { return CharacterSheet.IsValid(); }
     bool IsVendorOpen() const { return VendorPage.IsValid(); }
     void CloseVendor();
+    void CloseBank();
     void RequestDonation(int32 Index);
     void CloseDonation();
     void ToggleOptions();
@@ -32,6 +33,9 @@ protected:
 private:
     void MoveToCursor();
     void SpawnVendor();
+    void SpawnBank();
+    TWeakObjectPtr<AActor> Bank;
+    TSharedPtr<class SWidget> BankPage;
     void UpdateVendor();
     TWeakObjectPtr<AActor> Vendor;
     TSharedPtr<class SWidget> VendorPage;
@@ -40,6 +44,7 @@ private:
     UPROPERTY()
     TObjectPtr<class UHeroCombat> Combat;
     TWeakObjectPtr<class USpringArmComponent> CameraArm;
+    FVector NormalCameraTargetOffset = FVector::ZeroVector;
     TSharedPtr<class SWidget> HeroHUD;
     TSharedPtr<class SWidget> CharacterSheet;
     TSharedPtr<class SWidget> Powers;

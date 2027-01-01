@@ -25,10 +25,10 @@ public:
         Controller = Args._Controller;
         SetVisibility(EVisibility::HitTestInvisible);
         const UHeroCombat& Combat = *Controller->GetCombat();
-        for (EHeroAbility Ability : {EHeroAbility::Basic, EHeroAbility::PowerPunch, EHeroAbility::Shield, EHeroAbility::Dash, EHeroAbility::DashPunch, EHeroAbility::EnergyRecovery})
+        for (int32 Index = 1; Index < int32(EHeroAbility::Count); ++Index)
         {
             FHeroSlot Slot;
-            Slot.Ability = Ability;
+            Slot.Ability = EHeroAbility(Index);
             if (UTexture2D* Texture = Combat.GetSlotIcon(Slot))
             {
                 FSlateBrush& Brush = Icons.Add(Texture);
@@ -71,6 +71,11 @@ public:
                 ESlateDrawEffect::None, FLinearColor::White);
         };
         const FLinearColor Panel(0.015f, 0.025f, 0.04f, 0.92f);
+        if (Combat.IsInPractice())
+        {
+            Box(283, -44, 194, 20, Panel);
+            Label(294, -41, TEXT("Practice   •   All powers unlocked"));
+        }
         const auto DrawCountdown = [&](float Center, float Seconds, float FontSize)
         {
             if (Seconds <= 0.f) return;
@@ -110,6 +115,9 @@ public:
             if (Icon) FSlateDrawElement::MakeBox(Out, Layer + 1, Rect(X + 6, 19, 42, 42), Icon,
                 ESlateDrawEffect::None, FLinearColor(1.f, 1.f, 1.f, bDim ? 0.6f : 1.f));
             DrawCountdown(X + 27, Seconds, 15);
+            if (Slot.Ability == EHeroAbility::Relentless && Combat.GetRelentlessRemaining() > 0.f)
+                Box(X + 5, 56, 44 * Combat.GetRelentlessRemaining() / UHeroCombat::RelentlessDuration,
+                    4, FLinearColor(1.f, .76f, .12f));
             if (Slot.Ability == EHeroAbility::DashPunch)
             {
                 Box(X + 5, 56, 44, 4, FLinearColor(1.f,.38f,.04f));
@@ -126,10 +134,14 @@ public:
                 }
             }
         }
-        if (Combat.GetLevel() >= 60)
+        if (Combat.IsUnlocked(EHeroAbility::Ultimate))
         {
             Box(618, 22, 38, 58, Panel);
-            Label(624, 28, TEXT("ULT"));
+            FHeroSlot Ultimate;
+            Ultimate.Ability = EHeroAbility::Ultimate;
+            if (const auto* Art = Icons.Find(Combat.GetSlotIcon(Ultimate)))
+                FSlateDrawElement::MakeBox(Out,Layer+1,Rect(619,23,36,36),Art);
+            else Label(624, 28, TEXT("ULT"));
             Label(632, 61, TEXT("U"));
             DrawCountdown(637, Combat.GetCooldownSeconds(EHeroAbility::Ultimate), 12);
         }
@@ -191,6 +203,41 @@ public:
         {
             Box(140, -18, 476, 11, Panel);
             Box(141, -17, 474 * Shield / Combat.GetShieldCapacity(), 9, FLinearColor(0.65f, 0.31f, 0.055f));
+        }
+        if (Combat.IsStormActive())
+        {
+            const float Time = Combat.GetStormElapsed();
+            const float Fade = FMath::Min(1.f, (3.5f - Time) * 8.f);
+            const FVector Center = Combat.GetStormCenter();
+            for (int32 Trail = 0; Trail < 9; ++Trail)
+            {
+                const float Head = Time * 14.f + Trail * 2.4f;
+                const float Radius = 600.f + (Trail - 4) * 32.f;
+                TArray<FVector2f> Points;
+                Points.Reserve(81);
+                for (int32 Step = 0; Step <= 80; ++Step)
+                {
+                    const float Angle = Head - Step * .065f;
+                    const float Distance = Radius - Step * 1.5f + 18.f * FMath::Sin(Angle * 3.f);
+                    const FVector Point = Center + FVector(Distance * FMath::Cos(Angle),
+                        Distance * FMath::Sin(Angle), 45.f * FMath::Sin(Angle + Trail));
+                    FVector2D Screen;
+                    if (Controller->ProjectWorldLocationToScreen(Point, Screen))
+                        Points.Add(FVector2f(Geometry.AbsoluteToLocal(Geometry.LocalToAbsolute(FVector2D::ZeroVector) + Screen)));
+                }
+                if (Points.Num() < 2) continue;
+                const float Width = Trail % 3 == 0 ? 1.f : .45f;
+                const auto Stroke = [&](float Thickness, FLinearColor Color)
+                {
+                    Color.A *= Fade;
+                    FSlateDrawElement::MakeLines(Out, Layer, Geometry.ToPaintGeometry(), Points,
+                        ESlateDrawEffect::None, Color, true, Thickness * Width * Scale);
+                };
+                Stroke(32.f, FLinearColor(1.f, .16f, .005f, .14f));
+                Stroke(13.f, FLinearColor(1.f, .38f, .01f, .48f));
+                Stroke(5.f, FLinearColor(1.f, .74f, .08f, .9f));
+                Stroke(2.f, FLinearColor(1.f, .98f, .68f, .95f));
+            }
         }
         const float Progress = Combat.GetWaveProgress();
         if (Progress < 1.f)
@@ -291,7 +338,7 @@ public:
             for (TActorIterator<ATrainingTarget> It(Controller->GetWorld()); It; ++It)
             {
                 if ((*It == Hovered) != (Pass == 0)) continue;
-                DrawTarget(**It, ATrainingTarget::MaxHealth, TEXT("Dummy"), FLinearColor::White, nullptr);
+                DrawTarget(**It, ATrainingTarget::MaxHealth, It->IsPracticeTarget() ? TEXT("Practice • ∞") : TEXT("Dummy"), FLinearColor::White, nullptr);
             }
         }
         return Layer + 3;

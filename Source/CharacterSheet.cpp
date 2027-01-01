@@ -180,6 +180,8 @@ private:
     bool bInspectingWorn = false;
     int32 Selected = INDEX_NONE;
     int32 LastRevision = -1;
+    bool bLastRelentless = false;
+    bool bLastUltimate = false;
     bool bShowStats = false;
     int32 LastLevel = 0;
 
@@ -247,6 +249,8 @@ private:
         Info->SetVisibility(EVisibility::Collapsed);
         Details->ClearChildren();
         LastRevision = Equipment->GetBagRevision();
+        bLastRelentless = Controller->GetCombat()->GetRelentlessRemaining() > 0.f;
+        bLastUltimate = Controller->GetCombat()->IsUltimateActive();
         bShopActive = Controller->IsVendorOpen();
         LastLevel = Equipment->HeroLevel;
         const auto Row = [this](const FString& Name, const FString& Value, FLinearColor Tint, int32 Size)
@@ -287,10 +291,15 @@ private:
             if (Stat == EHeroStat::AttackSpeed) Value = UHeroEquipment::FormatStat(Stat,Controller->GetCombat()->GetAttackSpeed());
             if (Stat == EHeroStat::MovementSpeed) Value = UHeroEquipment::FormatStat(Stat,Controller->GetCombat()->GetMovementSpeed());
             if (Stat == EHeroStat::DefenseRating) Value = UHeroEquipment::FormatStat(Stat,Equipment->GetTotal()[Stat] + Controller->GetCombat()->GetDefenseBonus());
+            const float UltimateBonus = bLastUltimate ? .15f : 0.f;
+            const float CriticalChance = FMath::Min(1.f, Equipment->GetCriticalChance() + UltimateBonus
+                + Controller->GetCombat()->GetRelentlessCritBonus() / 100.f);
             if (Stat == EHeroStat::CritRating)
-                Value += FString::Printf(TEXT("   (%.1f%% chance)"), 100.f * Equipment->GetCriticalChance());
+                Value += FString::Printf(TEXT("   (%.1f%% chance)"), 100.f * CriticalChance);
+            if (Stat == EHeroStat::CritDamage)
+                Value = UHeroEquipment::FormatStat(Stat, Equipment->GetTotal()[Stat] + Controller->GetCombat()->GetRelentlessCritBonus());
             if (Stat == EHeroStat::BrutalRating)
-                Value += FString::Printf(TEXT("   (%.1f%% of crits)"), 100.f * Equipment->RatingFraction(Stat));
+                Value += FString::Printf(TEXT("   (%.1f%% of hits)"), 100.f * CriticalChance * FMath::Min(1.f, Equipment->RatingFraction(Stat) + UltimateBonus));
             Row(UHeroEquipment::StatName(Stat), Value, FLinearColor::White, 11);
         }
         const FVector2D Positions[] = {{708,148},{437,148},{437,254},{437,360},{708,254},{708,360}};
@@ -475,6 +484,8 @@ private:
             Selected = INDEX_NONE;
             Refresh();
         }
+        if (bShowStats && (bLastRelentless != (Controller->GetCombat()->GetRelentlessRemaining() > 0.f)
+            || bLastUltimate != Controller->GetCombat()->IsUltimateActive())) Refresh();
         const auto& Items = Equipment->GetBag();
         const bool bCompare = Items.IsValidIndex(Hovered) && FSlateApplication::Get().GetModifierKeys().IsAltDown();
         if (bCompare && (Comparison->GetVisibility() == EVisibility::Collapsed || LastCompared != Hovered))

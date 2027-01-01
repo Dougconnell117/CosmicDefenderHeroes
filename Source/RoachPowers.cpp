@@ -6,6 +6,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 
 namespace
 {
@@ -26,7 +27,7 @@ namespace
         {TEXT("Challenge"),18,0,0,0,12,TEXT("Taunt enemies within 8 m for 4 s. Boss taunts share a 10 s lockout.")},
         {TEXT("Rebound"),20,25,35,40,6,TEXT("Kick off a melee target and strike a second enemy within 6 m.")},
         {TEXT("Shell Slam"),22,35,50,50,12,TEXT("Knock down enemies within 5 m for 1.5 s. Weaken reduces their damage by 10% for 12 s.")},
-        {TEXT("Relentless"),25,0,0,0,0,TEXT("Passive. Melee hits grant 3% attack speed per stack, up to five. Expires after 3 s without a hit.")},
+        {TEXT("Relentless"),25,0,0,0,25,TEXT("For 10 s, gain +5% critical chance, +5% critical damage and +15% attack speed. All powers cost zero energy.")},
         {TEXT("Payback"),28,40,60,50,15,TEXT("Strike a melee target with damage stored by Shield. Stores up to one shield capacity until combat ends.")},
         {TEXT("Scurry Storm"),30,30,40,50,30,TEXT("Invulnerable for 3.5 s. Run a 6 m circle. The 2–10 m ring hits 3 times per second, up to 11 hits. The center hits once.")},
         {TEXT("After the End"),60,2000,4000,0,300,TEXT("For 6 s, survive at 1 health and suspend healing. Gain 15 percentage points to crit and Brutal chance, plus 10% damage, attack and movement speed. Store all incoming damage. Strike everyone within 10 m and add all stored damage to each attacker. Restore full health and energy.")}
@@ -83,7 +84,7 @@ void UHeroCombat::SelectTalent(ERoachTalent Choice)
 
 bool UHeroCombat::IsUnlocked(EHeroAbility Ability) const
 {
-    return Ability != PowerId::Empty && (Level >= Power(Ability).Level ||
+    return Ability != PowerId::Empty && (bInPractice || Level >= Power(Ability).Level ||
         (bCombatPreview && (Ability == PowerId::DashPunch || Ability == PowerId::EnergyRecovery)));
 }
 
@@ -110,11 +111,16 @@ float UHeroCombat::GetStormElapsed() const
     return IsStormActive() ? GetWorld()->TimeSeconds - StormStart : 0.f;
 }
 
+float UHeroCombat::GetRelentlessRemaining() const
+{
+    return FMath::Max(0.f, RelentlessExpires - GetWorld()->TimeSeconds);
+}
+
 float UHeroCombat::GetAttackSpeed() const
 {
     float Speed = Equipment->GetTotal()[EHeroStat::AttackSpeed];
     if (bFrenzy) Speed *= 1.5f;
-    if (GetWorld()->TimeSeconds < RelentlessExpires) Speed *= 1.f + .03f * RelentlessStacks;
+    if (GetRelentlessRemaining() > 0.f) Speed *= 1.15f;
     return Speed * (IsUltimateActive() ? 1.1f : 1.f);
 }
 
@@ -221,12 +227,18 @@ bool UHeroCombat::CastPower(EHeroAbility Ability, AActor* Enemy)
         return true;
     }
     if (Ability == PowerId::Pursuit && !RushTo(Enemy)) return false;
-    if (Ability == PowerId::Storm)
+    if (Ability == PowerId::Relentless)
+    {
+        RelentlessExpires = Now + RelentlessDuration;
+    }
+    else if (Ability == PowerId::Storm)
     {
         Controller->StopMovement();
         CancelAttack();
         StormCenter = Origin;
         StormStart = Now;
+        Controller->GetCharacter()->GetMesh()->SetVisibility(false, true);
+        if (ShieldShell) ShieldShell->SetVisibility(false);
         StormTicks = 0;
         StormHits.Reset();
         CenterHits.Reset();
@@ -279,19 +291,22 @@ bool UHeroCombat::CastPower(EHeroAbility Ability, AActor* Enemy)
         }
     }
     else return false;
-    Energy -= Data.Energy;
+    if (GetRelentlessRemaining() <= 0.f) Energy -= Data.Energy;
     ReadyTimes[int32(Ability)] = Now + Data.Cooldown;
     return true;
 }
 
 void UHeroCombat::ResetPowers()
 {
+    if (IsStormActive() && Controller && Controller->GetCharacter())
+        Controller->GetCharacter()->GetMesh()->SetVisibility(true, true);
     RunStart = StormStart = -1.f;
     bFrenzy = bCounterattack = bMomentum = false;
     FrenzyTarget.Reset();
     UltimateEnd = StoredDamage = PaybackDamage = 0;
     DefenseEnd = MomentumDefenseEnd = HardenedEnd = ThrottleEnd = QuickstepReady = 0;
-    RelentlessStacks = RecoveryHeals = 0;
+    RelentlessExpires = 0.f;
+    RecoveryHeals = 0;
     Attackers.Reset();
     StormHits.Reset();
     CenterHits.Reset();
@@ -321,6 +336,9 @@ void UHeroCombat::TickStorm()
     }
     if (Elapsed < 3.5f) return;
     StormStart = -1;
+    Hero->GetMesh()->SetVisibility(true, true);
+    if (ShieldShell && ShieldPoints > 0 && ShieldExpires > GetWorld()->TimeSeconds)
+        ShieldShell->SetVisibility(true);
     if (HasTalent(TalentId::FullThrottle))
     {
         DashCharges = MaxDashCharges;
@@ -369,7 +387,6 @@ void UHeroCombat::UpdatePowers(float DeltaTime)
         --RecoveryHeals;
         RecoveryHealTick += 1.f;
     }
-    if (Now >= RelentlessExpires) RelentlessStacks = 0;
     if (PaybackDamage > 0 && CanEditPowers() && GetShieldPoints() <= 0) PaybackDamage = 0;
     if (!bFrenzy) return;
     auto* Enemy = FrenzyTarget.Get();
@@ -378,9 +395,10 @@ void UHeroCombat::UpdatePowers(float DeltaTime)
         bFrenzy = false;
         return;
     }
+    const float PaidTime = FMath::Clamp(Now - RelentlessExpires, 0.f, DeltaTime);
     const float UntilEmpty = Energy / 60.f;
-    Energy = FMath::Max(0.f, Energy - DeltaTime * 60.f);
-    const float End = Now - DeltaTime + FMath::Min(DeltaTime,UntilEmpty);
+    Energy = FMath::Max(0.f, Energy - PaidTime * 60.f);
+    const float End = Now - PaidTime + FMath::Min(PaidTime, UntilEmpty);
     while (FrenzyTick <= End && Enemy->ActorHasTag(TEXT("Enemy")))
     {
         if (FVector::Dist2D(Enemy->GetActorLocation(),Controller->GetPawn()->GetActorLocation()) <= AttackRange)
@@ -391,5 +409,5 @@ void UHeroCombat::UpdatePowers(float DeltaTime)
         }
         FrenzyTick += .25f;
     }
-    if (Energy <= 0) bFrenzy = false;
+    if (Energy <= 0 && GetRelentlessRemaining() <= 0.f) bFrenzy = false;
 }

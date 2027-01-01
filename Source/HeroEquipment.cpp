@@ -229,7 +229,7 @@ namespace
     constexpr const TCHAR* SaveSlot = TEXT("RoachProgress");
     struct FProgress
     {
-        int32 Version = 8;
+        int32 Version = 9;
         int32 Level = 1;
         float XP = 0;
         int32 Blings = 0;
@@ -241,19 +241,18 @@ namespace
         uint8 Choices[5]{};
         int32 Rank = 1;
         int32 Upgrades = 0;
+        TArray<FStorageTab> Storage{FStorageTab{}};
 
         bool Serialize(FArchive& Ar)
         {
             Ar << Version << Level << XP << Blings << Quest;
-            if (Ar.IsError() || Version < 1 || Version > 8 || Level < 1 || Level > 60 || !FMath::IsFinite(XP)
+            if (Ar.IsError() || Version < 1 || Version > 9 || Level < 1 || Level > 60 || !FMath::IsFinite(XP)
                 || XP < 0 || Blings < 0 || Quest > 3) return false;
-            for (auto* Items : {&Bag, &Worn, &Buyback})
+            const auto SerializeItems = [&](TArray<FHeroGear>* Items, int32 Limit)
             {
-                if (Items == &Buyback && Version < 4) break;
                 int32 Count = Items->Num();
                 Ar << Count;
-                if (Items == &Buyback && Count > 15) return false;
-                if (Count < 0 || Count > 100000 || (Items == &Worn && Count > SlotCount)) return false;
+                if (Ar.IsError() || Count < 0 || Count > Limit) return false;
                 Items->SetNum(Count);
                 for (auto& Item : *Items)
                 {
@@ -295,7 +294,10 @@ namespace
                         if (Version < 7 && Bonus.Stat == EHeroStat::CritRating) Bonus.Value *= 10.f;
                     }
                 }
-            }
+                return !Ar.IsError();
+            };
+            if (!SerializeItems(&Bag, 100000) || !SerializeItems(&Worn, SlotCount)
+                || (Version >= 4 && !SerializeItems(&Buyback, 15))) return false;
             if (Version >= 3)
             {
                 int32 Count = Loadout.Num();
@@ -305,7 +307,7 @@ namespace
                 for (uint8& Ability : Loadout)
                 {
                     Ar << Ability;
-                    if (Ability > (Version >= 8 ? 16 : 6) || Ability == 9 || Ability == 14) return false;
+                    if (Ability > (Version >= 8 ? 16 : 6) || Ability == 9) return false;
                 }
             }
             if (Version >= 5) Ar << Reputation;
@@ -318,6 +320,19 @@ namespace
                 }
                 Ar << Rank << Upgrades;
                 if (Rank < 1 || Rank > 20 || Upgrades < 0) return false;
+            }
+            if (Version >= 9)
+            {
+                int32 Count = Storage.Num();
+                Ar << Count;
+                if (Ar.IsError() || Count < 1 || Count > 10000) return false;
+                Storage.SetNum(Count);
+                for (auto& Tab : Storage)
+                {
+                    Ar << Tab.Name;
+                    if (Ar.IsError() || Tab.Name.IsEmpty() || Tab.Name.Len() > 24
+                        || !SerializeItems(&Tab.Items, FStorageTab::Capacity)) return false;
+                }
             }
             return !Ar.IsError() && Reputation >= 0;
         }
@@ -336,7 +351,8 @@ void UHeroEquipment::StartLevelTest(int32 NewLevel)
 void UHeroEquipment::SaveProgress() const
 {
     if (bLevelTest || FParse::Param(FCommandLine::Get(), TEXT("CombatPreview"))) return;
-    FProgress Data{8, HeroLevel, XP, Blings, uint8(TrainingQuest), Bag, Worn, Loadout, Buyback, VendorReputation};
+    FProgress Data{9, HeroLevel, XP, Blings, uint8(TrainingQuest), Bag, Worn, Loadout, Buyback, VendorReputation};
+    Data.Storage = Storage;
     FMemory::Memcpy(Data.Choices, TalentChoices, sizeof(TalentChoices));
     Data.Rank = UltimateRank;
     Data.Upgrades = UltimateUpgrades;
@@ -360,6 +376,7 @@ void UHeroEquipment::LoadProgress()
     Bag = MoveTemp(Data.Bag);
     Worn = MoveTemp(Data.Worn);
     Buyback = MoveTemp(Data.Buyback);
+    Storage = MoveTemp(Data.Storage);
     VendorReputation = Data.Reputation;
     Loadout = MoveTemp(Data.Loadout);
     FMemory::Memcpy(TalentChoices, Data.Choices, sizeof(TalentChoices));
@@ -382,6 +399,7 @@ void UHeroEquipment::ResetProgress()
     Bag.Reset();
     Worn.Reset();
     Buyback.Reset();
+    Storage = {FStorageTab{}};
     VendorReputation = 0;
     ++BagRevision;
     Recalculate();
@@ -458,6 +476,39 @@ void UHeroEquipment::AddGear(const FHeroGear& Item)
     SaveProgress();
 }
 
+int32 UHeroEquipment::AddStorageTab()
+{
+    if (Storage.Num() >= 10000) return INDEX_NONE;
+    const int32 Index = Storage.AddDefaulted();
+    Storage[Index].Name = FString::Printf(TEXT("Storage %d"), Index + 1);
+    ++BagRevision;
+    SaveProgress();
+    return Index;
+}
+
+void UHeroEquipment::RenameStorageTab(int32 Tab, FString Name)
+{
+    Name.TrimStartAndEndInline();
+    if (!Storage.IsValidIndex(Tab) || Name.IsEmpty() || Name.Len() > 24) return;
+    Storage[Tab].Name = MoveTemp(Name);
+    ++BagRevision;
+    SaveProgress();
+}
+
+bool UHeroEquipment::TransferStorage(int32 Tab, int32 Index, bool bDeposit)
+{
+    if (!Storage.IsValidIndex(Tab)) return false;
+    auto& Stored = Storage[Tab].Items;
+    auto& From = bDeposit ? Bag : Stored;
+    auto& To = bDeposit ? Stored : Bag;
+    if (!From.IsValidIndex(Index) || (bDeposit && Stored.Num() >= FStorageTab::Capacity)) return false;
+    To.Add(MoveTemp(From[Index]));
+    From.RemoveAt(Index);
+    ++BagRevision;
+    SaveProgress();
+    return true;
+}
+
 void UHeroEquipment::Equip(int32 Index)
 {
     if (!Bag.IsValidIndex(Index)) return;
@@ -519,13 +570,13 @@ float UHeroEquipment::GetAttackDamage(float AbilityDamage) const
     return (AbilityDamage * Ability + Total[EHeroStat::WeaponDamage]) * GetPreferredDamageMultiplier() * Physical;
 }
 
-float UHeroEquipment::RollDamage(float Damage, float CritRoll, float BrutalRoll, bool* Critical, bool* Brutal, float ChanceBonus, float Modifier, float Stored) const
+float UHeroEquipment::RollDamage(float Damage, float CritRoll, float BrutalRoll, bool* Critical, bool* Brutal, float ChanceBonus, float Modifier, float Stored, float CritBonus) const
 {
     const float Hit = (GetAttackDamage(Damage) + Stored) * Modifier;
-    const bool bCritical = CritRoll < GetCriticalChance() + ChanceBonus;
+    const bool bCritical = CritRoll < GetCriticalChance() + ChanceBonus + CritBonus / 100.f;
     const bool bBrutal = bCritical && BrutalRoll < RatingFraction(EHeroStat::BrutalRating) + ChanceBonus;
     if (Critical) *Critical = bCritical;
     if (Brutal) *Brutal = bBrutal;
     if (!bCritical) return Hit;
-    return Hit * Total[bBrutal ? EHeroStat::BrutalDamage : EHeroStat::CritDamage] / 100.f;
+    return Hit * (bBrutal ? Total[EHeroStat::BrutalDamage] : Total[EHeroStat::CritDamage] + CritBonus) / 100.f;
 }

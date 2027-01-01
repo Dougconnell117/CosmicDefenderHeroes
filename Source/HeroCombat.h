@@ -85,12 +85,17 @@ public:
     float GetLastDamage() const { return LastDamage; }
     float GetDamageTimeLeft() const;
     static constexpr float MaxHealth = 1000000.f;
+    void MakePracticeTarget();
+    bool IsPracticeTarget() const { return bPracticeTarget; }
 
 private:
     void ResetTarget();
 
     UPROPERTY()
     TObjectPtr<UStaticMeshComponent> Visual;
+    UPROPERTY()
+    TObjectPtr<USkeletalMeshComponent> Manny;
+    bool bPracticeTarget = false;
     float Health = MaxHealth;
     float HitTime = 0.f;
     float LastDamage = 0.f;
@@ -119,9 +124,10 @@ public:
     static constexpr int32 DashPunchLevel = 8;
     static constexpr int32 RecoveryLevel = 12;
     void RecoverEnergy();
-    bool HasRecovery() const { return Level >= RecoveryLevel || bCombatPreview; }
+    bool HasRecovery() const { return Level >= RecoveryLevel || bCombatPreview || bInPractice; }
     bool IsCombatPreview() const { return bCombatPreview; }
-    bool HasDashPunch() const { return Level >= DashPunchLevel || bCombatPreview; }
+    bool IsInPractice() const { return bInPractice; }
+    bool HasDashPunch() const { return Level >= DashPunchLevel || bCombatPreview || bInPractice; }
     void PreviewDamageNumbers();
     void BeginDashPunch();
     bool ReleaseDashPunch(const FVector& Direction);
@@ -156,6 +162,9 @@ public:
     void UpgradeUltimate();
     FString DamageRange(EHeroAbility Ability, int32 Rank, bool bAftershock = false) const;
     float GetAttackSpeed() const;
+    float GetRelentlessRemaining() const;
+    float GetRelentlessCritBonus() const { return GetRelentlessRemaining() > 0.f ? 5.f : 0.f; }
+    static constexpr float RelentlessDuration = 10.f;
     float GetMovementSpeed() const;
     float GetDefenseBonus() const;
     float GetStoredDamage() const { return StoredDamage; }
@@ -165,6 +174,7 @@ public:
     FVector GetStormCenter() const { return StormCenter; }
     float GetStormElapsed() const;
     int32 GetLevel() const { return Level; }
+    float GetLevelHealthScale() const { return 1.f + (Level - 1) * HealthGrowth; }
     float GetXP() const { return XP; }
     float GetXPRequired() const;
     float GetLevelProgress() const { return LevelProgress; }
@@ -183,6 +193,7 @@ public:
     bool CanEditPowers() const;
     void AssignPower(EHeroAbility Ability, int32 Destination);
     UTexture2D* GetSlotIcon(const FHeroSlot& Slot) const;
+    UTexture2D* GetTalentIcon(int32 Index) const;
     float GetMaxEnergy() const;
     float GetMaxHealth() const;
     float GetShieldCapacity() const { return 0.3f * GetMaxHealth(); }
@@ -227,7 +238,6 @@ private:
     float QuickstepReady = 0.f;
     float KineticEnergy = 0.f;
     float RelentlessExpires = 0.f;
-    int32 RelentlessStacks = 0;
     bool bCounterattack = false;
     bool bMomentum = false;
     float PunchMultiplier = 1.f;
@@ -237,6 +247,11 @@ private:
     TSet<TWeakObjectPtr<AActor>> DashHits;
     float ChargeStart = -1.f;
     bool bCombatPreview = false;
+    bool bInPractice = false;
+    bool bHasPracticeRoom = false;
+    TArray<FHeroSlot> PracticeSlots;
+    void SpawnPracticeRoom();
+    void UpdatePracticeRoom();
     float DashPunchReady = 0.f;
     float RecoveryReady = 0.f;
     float DashPunchDamage = 0.f;
@@ -313,6 +328,10 @@ private:
     TObjectPtr<UTexture2D> DashPunchIcon;
     UPROPERTY()
     TObjectPtr<UTexture2D> RecoveryIcon;
+    UPROPERTY()
+    TArray<TObjectPtr<UTexture2D>> PowerIcons;
+    UPROPERTY()
+    TArray<TObjectPtr<UTexture2D>> TalentIcons;
     TWeakObjectPtr<AActor> Target;
     EHeroAbility Queued = EHeroAbility::Empty;
     EHeroAbility Swing = EHeroAbility::Empty;

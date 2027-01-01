@@ -49,6 +49,15 @@ public:
     void Construct(const FArguments& Args)
     {
         Controller = Args._Controller;
+        for (int32 Index = 0; Index < 15; ++Index)
+        {
+            if (auto* Texture = Controller->GetCombat()->GetTalentIcon(Index))
+            {
+                auto& Icon = TalentIcons.Add(Index);
+                Icon.SetResourceObject(Texture);
+                Icon.DrawAs = ESlateBrushDrawType::Image;
+            }
+        }
         for (const auto& Node : Nodes)
         {
             FHeroSlot Slot;
@@ -125,7 +134,7 @@ public:
         if (Combat->GetSlots().IsValidIndex(SourceSlot)) Drag = Combat->GetSlots()[SourceSlot].Ability;
         for (const auto& Node : Nodes)
             if (NodeRect(Node).ContainsPoint(Point) && Combat->IsUnlocked(Node.Ability) &&
-                Node.Ability != P::Run && Node.Ability != P::Ultimate && Node.Ability != P::Relentless)
+                Node.Ability != P::Run && Node.Ability != P::Ultimate)
                 Drag = Node.Ability;
         if (Drag == P::Empty) return FReply::Handled();
         Start = Cursor;
@@ -219,6 +228,12 @@ public:
             if (Bounds.ContainsPoint(Point)) HoverTalent = Index;
             Box(Bounds.Left,Bounds.Top,80,54,bSelected ? Gold : bReady ? Blue : Gray);
             Box(Bounds.Left+2,Bounds.Top+2,76,50,FLinearColor(.04f,.06f,.085f));
+            if (const auto* Icon = TalentIcons.Find(Index))
+            {
+                FSlateDrawElement::MakeBox(Out,Layer+2,Rect(Bounds.Left+17,Bounds.Top+4,46,46),Icon,
+                    ESlateDrawEffect::None,bReady ? FLinearColor::White : FLinearColor(.32f,.32f,.32f));
+                continue;
+            }
             const FString Name = Combat->Talent(T(Index)).Name;
             FString First, Last;
             if (!Name.Split(TEXT(" "),&First,&Last)) First = Name;
@@ -289,7 +304,8 @@ public:
                 if (Ability == P::Ultimate)
                     Line(FString::Printf(TEXT("Stored damage    %.0f"),Combat->GetStoredDamage()),Gray,11);
             }
-            const FString Energy = Ability == P::Basic ? TEXT("+22 per hit") : Ability == P::Pursuit ?
+            const FString Energy = Combat->GetRelentlessRemaining() > 0.f && Data.Energy > 0.f ? TEXT("0 (Relentless)") :
+                Ability == P::Basic ? TEXT("+22 per hit") : Ability == P::Pursuit ?
                 (Combat->HasTalent(T::SecondWind) ? TEXT("+55 on hit") : TEXT("+25 on hit")) :
                 Ability == P::EnergyRecovery ? TEXT("+150") : Ability == P::Frenzy ? TEXT("60 / sec") :
                 FString::FromInt(FMath::RoundToInt(Data.Energy));
@@ -318,6 +334,7 @@ public:
 private:
     TWeakObjectPtr<APortalPlayerController> Controller;
     TMap<P,FSlateBrush> Icons;
+    TMap<int32,FSlateBrush> TalentIcons;
     FVector2D Cursor = FVector2D::ZeroVector;
     FVector2D Start = FVector2D::ZeroVector;
     P Drag = P::Empty;

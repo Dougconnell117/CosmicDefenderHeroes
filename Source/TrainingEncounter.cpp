@@ -483,6 +483,7 @@ void ATrainingKnight::Configure(APortalPlayerController* PlayerController, const
 {
     Player = PlayerController;
     Tier = Stats;
+    Tier.Health *= PlayerController->GetCombat()->GetLevelHealthScale();
     Grid = Gate;
     Health = Tier.Health;
     Home = GetActorLocation();
