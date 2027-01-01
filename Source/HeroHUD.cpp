@@ -142,7 +142,7 @@ public:
             if (const auto* Art = Icons.Find(Combat.GetSlotIcon(Ultimate)))
                 FSlateDrawElement::MakeBox(Out,Layer+1,Rect(619,23,36,36),Art);
             else Label(624, 28, TEXT("ULT"));
-            Label(632, 61, TEXT("U"));
+            Label(632, 61, *Combat.GetBinding(UHeroCombat::Ultimate).GetDisplayName().ToString());
             DrawCountdown(637, Combat.GetCooldownSeconds(EHeroAbility::Ultimate), 12);
         }
         if (Combat.IsUltimateActive())
@@ -272,11 +272,10 @@ public:
         FHitResult CursorHit;
         Controller->GetHitResultUnderCursor(ECC_Visibility, true, CursorHit);
         const AActor* Hovered = CursorHit.GetActor();
-        int32 Row = 0;
         const auto EnemyBar = [&](float Health, float Maximum, const FString& Name, FLinearColor Color, float Opacity, const TArray<FText>* Affixes)
         {
             const float X = 220.f;
-            const float Y = (20.f - Origin.Y) / Scale + Row++ * 56.f;
+            const float Y = (20.f - Origin.Y) / Scale;
             const float Fill = Health / Maximum;
             Box(X, Y, 320, 50, FLinearColor(0.015f, 0.025f, 0.04f, Opacity));
             Box(X + 6, Y + 23, 308, 9, FLinearColor(0.12f, 0.12f, 0.12f, Opacity));
@@ -293,15 +292,6 @@ public:
                 FSlateDrawElement::MakeText(Out, Layer + 2, Rect(X + 8, Y + 33, 304, 16), Description,
                     FCoreStyle::GetDefaultFontStyle("Regular", FMath::Max(8, FMath::RoundToInt(9 * Scale))),
                     ESlateDrawEffect::None, Color);
-            }
-        };
-        const auto DrawTarget = [&](const auto& Enemy, float Maximum, const FString& Name, FLinearColor Color, const TArray<FText>* Affixes)
-        {
-            const float DamageTime = Enemy.GetDamageTimeLeft();
-            if (Enemy.GetHealth() > 0.f && (&Enemy == Hovered || DamageTime > 0.f ||
-                (Combat.IsAttacking() && Combat.GetTarget() == &Enemy)))
-            {
-                EnemyBar(Enemy.GetHealth(), Maximum, Name, Color, &Enemy == Hovered ? 1.f : 0.5f, Affixes);
             }
         };
         for (const FDamageNumber& Number : Combat.GetDamageNumbers())
@@ -327,19 +317,38 @@ public:
                 FSlateLayoutTransform(FVector2f(Position - Extent * .5))), Value, Font,
                 ESlateDrawEffect::None, Tint.CopyWithNewOpacity(Alpha));
         }
-        for (int32 Pass = 0; Pass < 2; ++Pass)
+        const AActor* SelectedEnemy = nullptr;
+        double NearestDistance = 200.0;
+        const auto Consider = [&](const auto& Enemy)
         {
-            for (TActorIterator<ATrainingKnight> It(Controller->GetWorld()); It; ++It)
+            if (Enemy.IsHidden() || Enemy.GetHealth() <= 0.f || (Hovered && SelectedEnemy == Hovered)) return;
+            if (&Enemy == Hovered)
             {
-                if ((*It == Hovered) != (Pass == 0)) continue;
-                const FEnemyTier& Tier = It->GetTier();
-                DrawTarget(**It, Tier.Health, TEXT("Skeleton Knight"), Tier.Color, &It->GetAffixes());
+                SelectedEnemy = &Enemy;
+                return;
             }
-            for (TActorIterator<ATrainingTarget> It(Controller->GetWorld()); It; ++It)
+            const double Distance = FVector::Dist2D(Controller->GetPawn()->GetActorLocation(), Enemy.GetActorLocation());
+            if (Distance <= NearestDistance)
             {
-                if ((*It == Hovered) != (Pass == 0)) continue;
-                DrawTarget(**It, ATrainingTarget::MaxHealth, It->IsPracticeTarget() ? TEXT("Practice • ∞") : TEXT("Dummy"), FLinearColor::White, nullptr);
+                NearestDistance = Distance;
+                SelectedEnemy = &Enemy;
             }
+        };
+        if (Controller->GetPawn())
+        {
+            for (TActorIterator<ATrainingKnight> It(Controller->GetWorld()); It; ++It) Consider(**It);
+            for (TActorIterator<ATrainingTarget> It(Controller->GetWorld()); It; ++It) Consider(**It);
+        }
+        const float Opacity = SelectedEnemy == Hovered ? 1.f : .5f;
+        if (const auto* Knight = Cast<ATrainingKnight>(SelectedEnemy))
+        {
+            const FEnemyTier& Tier = Knight->GetTier();
+            EnemyBar(Knight->GetHealth(), Tier.Health, TEXT("Skeleton Knight"), Tier.Color, Opacity, &Knight->GetAffixes());
+        }
+        else if (const auto* Dummy = Cast<ATrainingTarget>(SelectedEnemy))
+        {
+            EnemyBar(Dummy->GetHealth(), ATrainingTarget::MaxHealth,
+                Dummy->IsPracticeTarget() ? TEXT("Practice • ∞") : TEXT("Dummy"), FLinearColor::White, Opacity, nullptr);
         }
         return Layer + 3;
     }

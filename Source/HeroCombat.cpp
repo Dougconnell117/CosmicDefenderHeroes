@@ -20,6 +20,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
+#include "Misc/ConfigCacheIni.h"
 #include "NavigationSystem.h"
 #include "NavigationPath.h"
 #include "UObject/ConstructorHelpers.h"
@@ -236,21 +237,85 @@ void UHeroCombat::UpdatePracticeRoom()
     if (PracticeSlots.IsEmpty())
     {
         PracticeSlots = GetDefault<UHeroCombat>()->Slots;
-        for (auto& Slot : PracticeSlots)
-        {
-            if (Slot.Key == EKeys::S) Slot.Ability = EHeroAbility::Shield;
-            if (Slot.Key == EKeys::D) Slot.Ability = EHeroAbility::DashPunch;
-            if (Slot.Key == EKeys::F) Slot.Ability = EHeroAbility::EnergyRecovery;
-            if (Slot.Key == EKeys::G) Slot.Ability = EHeroAbility::Storm;
-            if (Slot.Key == EKeys::H) Slot.Ability = EHeroAbility::Frenzy;
-        }
+        ApplyBindings(false);
+        PracticeSlots[2].Ability = EHeroAbility::Shield;
+        PracticeSlots[3].Ability = EHeroAbility::DashPunch;
+        PracticeSlots[4].Ability = EHeroAbility::EnergyRecovery;
+        PracticeSlots[5].Ability = EHeroAbility::Storm;
+        PracticeSlots[6].Ability = EHeroAbility::Frenzy;
     }
     Swap(Slots, PracticeSlots);
     bInPractice = bInside;
 }
 
+namespace
+{
+    constexpr const TCHAR* BindingSection = TEXT("CosmicDefenderHeroes.Keybindings");
+    const TCHAR* BindingNames[] = {TEXT("Slot1"), TEXT("Slot2"), TEXT("Slot3"), TEXT("Slot4"), TEXT("Slot5"),
+        TEXT("Slot6"), TEXT("Travel"), TEXT("Ultimate"), TEXT("Medkit"), TEXT("Powers"), TEXT("Character")};
+}
+
+bool UHeroCombat::IsBindable(FKey Key)
+{
+    return Key.IsValid() && !Key.IsMouseButton() && !Key.IsGamepadKey() && !Key.IsModifierKey()
+        && !Key.IsAxis1D() && !Key.IsAxis2D() && !Key.IsAxis3D() && Key != EKeys::Escape
+        && Key != EKeys::Enter && Key != EKeys::F8 && Key != EKeys::Tilde;
+}
+
+void UHeroCombat::LoadBindings()
+{
+    const auto& Defaults = GetDefault<UHeroCombat>()->Slots;
+    for (int32 i = SlotA; i <= SlotH; ++i) Bindings[i] = Defaults[i + 1].Key;
+    Bindings[Travel] = EKeys::E;
+    Bindings[Ultimate] = EKeys::U;
+    Bindings[Medkit] = MedkitKey;
+    Bindings[PowersMenu] = EKeys::P;
+    Bindings[SheetMenu] = EKeys::C;
+    for (int32 i = 0; i < BindingCount; ++i)
+    {
+        FString Name;
+        if (!GConfig->GetString(BindingSection, BindingNames[i], Name, GGameUserSettingsIni)) continue;
+        const FKey Key{FName(*Name)};
+        if (!IsBindable(Key)) continue;
+        for (int32 j = 0; j < BindingCount; ++j)
+            if (Bindings[j] == Key) Swap(Bindings[i], Bindings[j]);
+        Bindings[i] = Key;
+    }
+    ApplyBindings(false);
+}
+
+void UHeroCombat::ApplyBindings(bool bSave)
+{
+    for (int32 i = SlotA; i <= SlotH; ++i)
+    {
+        if (Slots.IsValidIndex(i + 1)) Slots[i + 1].Key = Bindings[i];
+        if (PracticeSlots.IsValidIndex(i + 1)) PracticeSlots[i + 1].Key = Bindings[i];
+    }
+    if (!bSave) return;
+    for (int32 i = 0; i < BindingCount; ++i)
+        GConfig->SetString(BindingSection, BindingNames[i], *Bindings[i].ToString(), GGameUserSettingsIni);
+    GConfig->Flush(false, GGameUserSettingsIni);
+}
+
+void UHeroCombat::SetBinding(int32 Index, FKey Key)
+{
+    if (Index < 0 || Index >= BindingCount || !IsBindable(Key)) return;
+    for (int32 i = 0; i < BindingCount; ++i)
+        if (Bindings[i] == Key) Swap(Bindings[i], Bindings[Index]);
+    Bindings[Index] = Key;
+    ApplyBindings(true);
+}
+
+void UHeroCombat::ResetBindings()
+{
+    GConfig->EmptySection(BindingSection, GGameUserSettingsIni);
+    LoadBindings();
+    GConfig->Flush(false, GGameUserSettingsIni);
+}
+
 void UHeroCombat::Initialize(APortalPlayerController* Owner)
 {
+    LoadBindings();
     Controller = Owner;
     Equipment = Owner->GetLocalPlayer()->GetSubsystem<UHeroEquipment>();
     ReloadProgress();
@@ -312,7 +377,7 @@ void UHeroCombat::Initialize(APortalPlayerController* Owner)
 void UHeroCombat::UnlockShield()
 {
     for (FHeroSlot& Slot : Slots)
-        if (Slot.Key == EKeys::S && Slot.Ability == EHeroAbility::Empty) Slot.Ability = EHeroAbility::Shield;
+        if (Slot.Key == GetBinding(SlotS) && Slot.Ability == EHeroAbility::Empty) Slot.Ability = EHeroAbility::Shield;
 }
 
 bool UHeroCombat::CanEditPowers() const
@@ -570,13 +635,13 @@ void UHeroCombat::SetTestLevel(int32 NewLevel)
         if (Free) Free->Ability = Ability;
     };
     EnsurePower(EHeroAbility::Basic, EKeys::LeftMouseButton);
-    EnsurePower(EHeroAbility::PowerPunch, EKeys::A);
+    EnsurePower(EHeroAbility::PowerPunch, GetBinding(SlotA));
     EnsurePower(EHeroAbility::Dash, EKeys::RightMouseButton);
-    if (Level >= 2) EnsurePower(EHeroAbility::Shield, EKeys::S);
-    if (Level >= DashPunchLevel) EnsurePower(EHeroAbility::DashPunch, EKeys::D);
-    if (Level >= RecoveryLevel) EnsurePower(EHeroAbility::EnergyRecovery, EKeys::F);
-    if (Level >= 30) EnsurePower(EHeroAbility::Storm, EKeys::G);
-    if (Level >= 6) EnsurePower(EHeroAbility::Frenzy, EKeys::H);
+    if (Level >= 2) EnsurePower(EHeroAbility::Shield, GetBinding(SlotS));
+    if (Level >= DashPunchLevel) EnsurePower(EHeroAbility::DashPunch, GetBinding(SlotD));
+    if (Level >= RecoveryLevel) EnsurePower(EHeroAbility::EnergyRecovery, GetBinding(SlotF));
+    if (Level >= 30) EnsurePower(EHeroAbility::Storm, GetBinding(SlotG));
+    if (Level >= 6) EnsurePower(EHeroAbility::Frenzy, GetBinding(SlotH));
     Equipment->Loadout.Reset();
     for (const auto& Slot : Slots) Equipment->Loadout.Add(uint8(Slot.Ability));
     Health = GetMaxHealth();

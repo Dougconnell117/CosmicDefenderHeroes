@@ -41,6 +41,9 @@ private:
     TSharedPtr<class SWidget> VendorPage;
     TSharedPtr<class SWidget> DonationPrompt;
     TSharedPtr<class SWidget> OptionsPage;
+    int32 BindingToChange = INDEX_NONE;
+    bool bShowingBindings = false;
+    TSharedRef<class SWidget> CreateBindingsPage();
     UPROPERTY()
     TObjectPtr<class UHeroCombat> Combat;
     TWeakObjectPtr<class USpringArmComponent> CameraArm;

@@ -189,7 +189,7 @@ public:
         Box(0,0,Width,Height,FLinearColor(.012f,.019f,.03f,.98f));
         Box(0,0,Width,4,Gold);
         Label(16,10,FString::Printf(TEXT("ROACH    /    POWERS     LV. %d"), Combat->GetLevel()),Gold,16);
-        Label(700,12,Combat->CanEditPowers() ? TEXT("P   CLOSE") : TEXT("COMBAT LOCK"),Gray,12);
+        Label(700,12,Combat->CanEditPowers() ? Combat->GetBinding(UHeroCombat::PowersMenu).GetDisplayName().ToString() + TEXT("   CLOSE") : TEXT("COMBAT LOCK"),Gray,12);
         for (int32 Column = 0; Column < 3; ++Column)
         {
             Box(12 + Column*282,44,264,408,FLinearColor(.023f,.04f,.06f));
@@ -213,6 +213,8 @@ public:
             else Label(Node.X+7,Node.Y+12,Node.Mark,bReady ? Gold : Gray,13);
             if (Node.Y == 465) Label(Node.X+42,Node.Y+12,Data.Name,bReady ? Gold : Gray,13);
             FString Key = FString::Printf(TEXT("%d"),Data.Level);
+            if (bReady && Node.Ability == P::Run) Key = Combat->GetBinding(UHeroCombat::Travel).GetDisplayName().ToString();
+            if (bReady && Node.Ability == P::Ultimate) Key = Combat->GetBinding(UHeroCombat::Ultimate).GetDisplayName().ToString();
             if (bReady)
                 for (const auto& Slot : Combat->GetSlots())
                     if (Slot.Ability == Node.Ability) Key = Slot.Key == EKeys::LeftMouseButton ? TEXT("LMB") :

@@ -144,7 +144,12 @@ public:
     void ActivateShield();
     void UseMedkit();
     float GetMedkitCooldown() const;
-    FKey GetMedkitKey() const { return MedkitKey; }
+    enum EBinding : int32 { SlotA, SlotS, SlotD, SlotF, SlotG, SlotH, Travel, Ultimate, Medkit, PowersMenu, SheetMenu, BindingCount };
+    FKey GetBinding(int32 Index) const { return Bindings[Index]; }
+    FKey GetMedkitKey() const { return GetBinding(Medkit); }
+    void SetBinding(int32 Index, FKey Key);
+    void ResetBindings();
+    static bool IsBindable(FKey Key);
     float GetShieldPoints() const;
     void Update(float DeltaTime);
     AActor* GetTarget() const { return Target.Get(); }
@@ -207,6 +212,9 @@ public:
     float GetShieldCapacity() const { return 0.3f * GetMaxHealth(); }
 
 private:
+    FKey Bindings[BindingCount];
+    void LoadBindings();
+    void ApplyBindings(bool bSave);
     bool InRange() const;
     void UnlockShield();
     void StartAttack();

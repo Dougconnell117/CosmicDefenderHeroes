@@ -328,6 +328,43 @@ void APortalPlayerController::RequestDonation(int32 Index)
     Viewport->AddViewportWidgetContent(DonationPrompt.ToSharedRef(), 40);
 }
 
+TSharedRef<SWidget> APortalPlayerController::CreateBindingsPage()
+{
+    const TCHAR* Names[] = {TEXT("Action slot 1"), TEXT("Action slot 2"), TEXT("Action slot 3"),
+        TEXT("Action slot 4"), TEXT("Action slot 5"), TEXT("Action slot 6"), TEXT("Travel power"),
+        TEXT("Ultimate"), TEXT("Medkit"), TEXT("Powers"), TEXT("Character sheet")};
+    auto Rows = SNew(SVerticalBox);
+    Rows->AddSlot().AutoHeight().Padding(0,0,0,12)
+        [SNew(STextBlock).Text(FText::FromString(TEXT("Keybindings"))).Font(FCoreStyle::GetDefaultFontStyle("Bold",18))];
+    for (int32 i = 0; i < UHeroCombat::BindingCount; ++i)
+    {
+        Rows->AddSlot().AutoHeight().Padding(0,2)
+        [
+            SNew(SHorizontalBox)
+            + SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+            [SNew(STextBlock).Text(FText::FromString(Names[i]))]
+            + SHorizontalBox::Slot().FillWidth(1)
+            [SNew(SButton).IsFocusable(false)
+                .Text_Lambda([this,i] { return BindingToChange == i ? FText::FromString(TEXT("Press a key")) : Combat->GetBinding(i).GetDisplayName(); })
+                .OnClicked_Lambda([this,i] { BindingToChange = i; return FReply::Handled(); })]
+        ];
+    }
+    Rows->AddSlot().AutoHeight().Padding(0,10)
+        [SNew(STextBlock).Text(FText::FromString(TEXT("Used keys swap assignments. Esc cancels a change.")))];
+    Rows->AddSlot().AutoHeight()
+    [
+        SNew(SHorizontalBox)
+        + SHorizontalBox::Slot().FillWidth(1)
+        [SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("Restore defaults")))
+            .OnClicked_Lambda([this] { BindingToChange = INDEX_NONE; Combat->ResetBindings(); return FReply::Handled(); })]
+        + SHorizontalBox::Slot().FillWidth(1)
+        [SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("Back")))
+            .OnClicked_Lambda([this] { ToggleOptions(); ToggleOptions(); return FReply::Handled(); })]
+    ];
+    return SNew(SBorder).HAlign(HAlign_Center).VAlign(VAlign_Center).BorderBackgroundColor(FLinearColor(0,0,0,.55f))
+        [SNew(SBorder).Padding(24).BorderBackgroundColor(FLinearColor(.02f,.03f,.05f))[Rows]];
+}
+
 void APortalPlayerController::ToggleOptions()
 {
     auto* Viewport = GetWorld()->GetGameViewport();
@@ -336,6 +373,8 @@ void APortalPlayerController::ToggleOptions()
     {
         Viewport->RemoveViewportWidgetContent(OptionsPage.ToSharedRef());
         OptionsPage.Reset();
+        BindingToChange = INDEX_NONE;
+        bShowingBindings = false;
         return;
     }
     const TWeakObjectPtr<UHeroEquipment> Gear = Combat->GetEquipment();
@@ -349,6 +388,16 @@ void APortalPlayerController::ToggleOptions()
                 SNew(SVerticalBox)
                 + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,16)
                 [SNew(STextBlock).Text(FText::FromString(TEXT("Game options"))).Font(FCoreStyle::GetDefaultFontStyle("Bold",18))]
+                + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,12)
+                [SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("Keybindings")))
+                    .OnClicked_Lambda([this]
+                    {
+                        ToggleOptions();
+                        bShowingBindings = true;
+                        OptionsPage = CreateBindingsPage();
+                        GetWorld()->GetGameViewport()->AddViewportWidgetContent(OptionsPage.ToSharedRef(), 30);
+                        return FReply::Handled();
+                    })]
                 + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,16)
                 [
                     SNew(SCheckBox).IsFocusable(false)
@@ -427,7 +476,20 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
         if (Params.Event == IE_Pressed) Combat->PreviewDamageNumbers();
         return true;
     }
-    if (Params.Key == EKeys::P)
+    if (bShowingBindings && Params.Event != IE_Released)
+    {
+        if (Params.Event == IE_Pressed && !Params.Key.IsMouseButton())
+        {
+            if (BindingToChange != INDEX_NONE)
+            {
+                if (UHeroCombat::IsBindable(Params.Key)) Combat->SetBinding(BindingToChange, Params.Key);
+                if (Params.Key == EKeys::Escape || UHeroCombat::IsBindable(Params.Key)) BindingToChange = INDEX_NONE;
+            }
+            else if (Params.Key == EKeys::Escape) { ToggleOptions(); ToggleOptions(); }
+        }
+        return true;
+    }
+    if (Params.Key == Combat->GetBinding(UHeroCombat::PowersMenu))
     {
         if (Params.Event == IE_Pressed) TogglePowers();
         return true;
@@ -448,7 +510,7 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
         return true;
     }
     if (OptionsPage && Params.Event != IE_Released) return true;
-    if (Params.Key == EKeys::C)
+    if (Params.Key == Combat->GetBinding(UHeroCombat::SheetMenu))
     {
         if (Params.Event == IE_Pressed) ToggleCharacterSheet();
         return true;
@@ -460,9 +522,10 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
     }
     const EHeroAbility Ability = Combat->AbilityForKey(Params.Key);
     if (Powers && Params.Key.IsMouseButton() && Params.Event != IE_Released) return true;
-    if (Params.Key == EKeys::E || Params.Key == EKeys::U || Ability >= EHeroAbility::Pursuit)
+    if (Params.Key == Combat->GetBinding(UHeroCombat::Travel) || Params.Key == Combat->GetBinding(UHeroCombat::Ultimate) || Ability >= EHeroAbility::Pursuit)
     {
-        const auto Power = Params.Key == EKeys::E ? EHeroAbility::Run : Params.Key == EKeys::U ? EHeroAbility::Ultimate : Ability;
+        const auto Power = Params.Key == Combat->GetBinding(UHeroCombat::Travel) ? EHeroAbility::Run :
+            Params.Key == Combat->GetBinding(UHeroCombat::Ultimate) ? EHeroAbility::Ultimate : Ability;
         if (Params.Event == IE_Released) Combat->ReleaseAbility(Power);
         else if (Params.Event == IE_Pressed || Params.Event == IE_DoubleClick)
         {
