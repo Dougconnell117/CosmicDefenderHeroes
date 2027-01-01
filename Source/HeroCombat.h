@@ -86,6 +86,8 @@ public:
     float GetDamageTimeLeft() const;
     static constexpr float MaxHealth = 1000000.f;
     void MakePracticeTarget();
+    void SetPracticeMovement(int32 Route);
+    int32 GetPracticeRoute() const { return PracticeRoute; }
     bool IsPracticeTarget() const { return bPracticeTarget; }
 
 private:
@@ -95,7 +97,12 @@ private:
     TObjectPtr<UStaticMeshComponent> Visual;
     UPROPERTY()
     TObjectPtr<USkeletalMeshComponent> Manny;
+    UPROPERTY()
+    TObjectPtr<UAnimSequence> WalkClip;
     bool bPracticeTarget = false;
+    int32 PracticeRoute = INDEX_NONE;
+    FVector RouteOrigin = FVector::ZeroVector;
+    float RouteTime = 0.f;
     float Health = MaxHealth;
     float HitTime = 0.f;
     float LastDamage = 0.f;
@@ -159,6 +166,7 @@ public:
     void SelectTalent(ERoachTalent Choice);
     bool IsUnlocked(EHeroAbility Ability) const;
     bool CastPower(EHeroAbility Ability, AActor* Enemy);
+    bool HasPowerTarget() const { return PowerTarget.IsValid(); }
     void UpgradeUltimate();
     FString DamageRange(EHeroAbility Ability, int32 Rank, bool bAftershock = false) const;
     float GetAttackSpeed() const;
@@ -219,7 +227,17 @@ private:
     float RunStart = -1.f;
     float FrenzyTick = 0.f;
     bool bFrenzy = false;
-    TWeakObjectPtr<AActor> FrenzyTarget;
+    TWeakObjectPtr<AActor> PowerTarget;
+    EHeroAbility PendingPower = EHeroAbility::Empty;
+    FVector ChaseGoal = FVector::ZeroVector;
+    float NextChaseUpdate = 0.f;
+    float ChaseProgressTime = 0.f;
+    FVector LastChasePosition = FVector::ZeroVector;
+    bool bChasing = false;
+    bool ApproachTarget(AActor* Enemy, float Range);
+    void StopPowerChase();
+    static bool IsTargetedPower(EHeroAbility Ability);
+    float PowerRange(EHeroAbility Ability) const;
     float StormStart = -1.f;
     int32 StormTicks = 0;
     FVector StormCenter = FVector::ZeroVector;

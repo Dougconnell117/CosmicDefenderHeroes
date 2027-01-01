@@ -468,7 +468,7 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
         {
             FHitResult Hit;
             GetHitResultUnderCursor(ECC_Visibility, true, Hit);
-            if (Combat->CastPower(Power,Hit.GetActor()) && Power == EHeroAbility::Storm)
+            if (Combat->CastPower(Power,Hit.GetActor()) && (Power == EHeroAbility::Storm || Combat->HasPowerTarget()))
             {
                 bMovingByClick = bResumeClick = false;
                 PendingLoot.Reset();

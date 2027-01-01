@@ -20,11 +20,14 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
+#include "NavigationSystem.h"
+#include "NavigationPath.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
 {
     const FVector PracticeCenter(3000, 0, 0);
+    const FVector MovingCenter(4900, 0, 0);
     constexpr float PracticeHalfSize = 800.f;
 }
 
@@ -54,6 +57,8 @@ ATrainingTarget::ATrainingTarget()
     Manny->SetSkeletalMesh(Mesh.Object);
     Manny->SetAnimationMode(EAnimationMode::AnimationSingleNode);
     Manny->SetAnimation(Idle.Object);
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> Walk(TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Walk/MF_Unarmed_Walk_Fwd"));
+    WalkClip = Walk.Object;
 }
 
 void ATrainingTarget::MakePracticeTarget()
@@ -91,9 +96,36 @@ float ATrainingTarget::TakeDamage(float Amount, const FDamageEvent& Event, ACont
     return Applied;
 }
 
+void ATrainingTarget::SetPracticeMovement(int32 Route)
+{
+    PracticeRoute = Route;
+    RouteOrigin = GetActorLocation();
+    if (Route < 4)
+    {
+        Manny->PlayAnimation(WalkClip, true);
+    }
+    SetActorTickEnabled(true);
+}
+
 void ATrainingTarget::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    if (PracticeRoute != INDEX_NONE)
+    {
+        RouteTime += DeltaSeconds;
+        if (PracticeRoute == 4)
+        {
+            const float Side = FMath::FloorToInt(RouteTime / 12.f) % 2 ? 1.f : -1.f;
+            SetActorLocation(RouteOrigin + FVector(0, Side * 440.f, 0));
+        }
+        else
+        {
+            const float Angle = RouteTime * .85f + PracticeRoute * PI / 2.f;
+            SetActorLocation(RouteOrigin + FVector(185.f * FMath::Cos(Angle),185.f * FMath::Sin(Angle),0));
+            SetActorRotation(FRotator(0,FMath::RadiansToDegrees(Angle) + 90.f,0));
+        }
+        return;
+    }
     HitTime = FMath::Max(0.f, HitTime - DeltaSeconds);
     Visual->SetRelativeRotation(FRotator(12.f * FMath::Sin(HitTime * PI / 0.2f), 0, 0));
     if (HitTime == 0.f)
@@ -180,12 +212,23 @@ void UHeroCombat::SpawnPracticeRoom()
         if (auto* Dummy = GetWorld()->SpawnActor<ATrainingTarget>(Position, (-Offset).Rotation()))
             Dummy->MakePracticeTarget();
     }
+    for (int32 Index = 0; Index < 5; ++Index)
+    {
+        const FVector Offset = Index == 4 ? FVector::ZeroVector :
+            FVector(Index < 2 ? -420 : 420, Index % 2 ? 400 : -400, 0);
+        if (auto* Dummy = GetWorld()->SpawnActor<ATrainingTarget>(MovingCenter + Offset + FVector(0,0,95), FRotator::ZeroRotator))
+        {
+            Dummy->MakePracticeTarget();
+            Dummy->SetPracticeMovement(Index);
+        }
+    }
 }
 
 void UHeroCombat::UpdatePracticeRoom()
 {
     const FVector Offset = Controller->GetCharacter()->GetActorLocation() - PracticeCenter;
-    const bool bInside = FMath::Abs(Offset.X) <= PracticeHalfSize && FMath::Abs(Offset.Y) <= PracticeHalfSize;
+    const bool bInside = Offset.X >= -PracticeHalfSize && Offset.X <= MovingCenter.X - PracticeCenter.X + PracticeHalfSize
+        && FMath::Abs(Offset.Y) <= PracticeHalfSize;
     if (bInside == bInPractice || IsStormActive() || IsDashing() || IsUltimateActive()) return;
     CancelAttack();
     bFrenzy = false;
@@ -274,7 +317,7 @@ void UHeroCombat::UnlockShield()
 
 bool UHeroCombat::CanEditPowers() const
 {
-    if (Health <= 0 || IsStormActive() || IsUltimateActive() || bFrenzy || IsAttacking() || IsDashing() || IsCharging() || (GetTarget() && !bInPractice)) return false;
+    if (Health <= 0 || IsStormActive() || IsUltimateActive() || bFrenzy || PendingPower != EHeroAbility::Empty || IsAttacking() || IsDashing() || IsCharging() || (GetTarget() && !bInPractice)) return false;
     for (TActorIterator<ATrainingKnight> It(GetWorld()); It; ++It)
         if (It->IsEngaged()) return false;
     return true;
@@ -588,8 +631,44 @@ FString UHeroCombat::GetBasicDamageRange() const
         FMath::RoundToInt(Equipment->GetAttackDamage(BasicDamageMax)));
 }
 
+bool UHeroCombat::ApproachTarget(AActor* Enemy, float Range)
+{
+    const FVector Here = Controller->GetPawn()->GetActorLocation();
+    const FVector Destination = Enemy->GetActorLocation();
+    const float Now = GetWorld()->TimeSeconds;
+    if (!bChasing || FVector::Dist2D(Here, LastChasePosition) > 10.f)
+    {
+        LastChasePosition = Here;
+        ChaseProgressTime = Now;
+    }
+    if (Now - ChaseProgressTime > 1.5f) return false;
+    if (bChasing && Now < NextChaseUpdate && FVector::Dist2D(ChaseGoal,Destination) < 100.f) return true;
+    if (bChasing && Controller->IsFollowingAPath() && FVector::Dist2D(ChaseGoal,Destination) < 20.f) return true;
+    auto* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
+    FNavLocation Goal;
+    const FVector Aim = Destination + (Here - Destination).GetSafeNormal2D() * FMath::Min(85.f,Range * .6f);
+    if (!Nav || !Nav->ProjectPointToNavigation(Aim, Goal, FVector(120,120,250), &Controller->GetNavAgentPropertiesRef())) return false;
+    auto* Path = UNavigationSystemV1::FindPathToLocationSynchronously(GetWorld(),Here,Goal.Location,Controller->GetPawn());
+    if (!Path || !Path->IsValid() || Path->IsPartial()) return false;
+    ChaseGoal = Destination;
+    NextChaseUpdate = Now + .12f;
+    bChasing = true;
+    UAIBlueprintHelperLibrary::SimpleMoveToLocation(Controller,Goal.Location);
+    return true;
+}
+
+void UHeroCombat::StopPowerChase()
+{
+    if (bChasing) Controller->StopMovement();
+    bChasing = false;
+    bFrenzy = false;
+    PendingPower = EHeroAbility::Empty;
+    PowerTarget.Reset();
+}
+
 void UHeroCombat::CancelAttack()
 {
+    StopPowerChase();
     bBasicHeld = false;
     bPunchHeld = false;
     bStationary = false;
@@ -600,7 +679,7 @@ void UHeroCombat::CancelAttack()
 void UHeroCombat::ReleaseAbility(EHeroAbility Ability)
 {
     if (Ability == EHeroAbility::Run) RunStart = -1.f;
-    if (Ability == EHeroAbility::Frenzy) bFrenzy = false;
+    if (Ability == EHeroAbility::Frenzy && (bFrenzy || PendingPower == Ability)) StopPowerChase();
     if (Ability == EHeroAbility::Basic) bBasicHeld = false;
     if (Ability == EHeroAbility::PowerPunch) bPunchHeld = false;
 }
@@ -659,7 +738,7 @@ void UHeroCombat::RequestPowerPunch()
 
 bool UHeroCombat::InRange() const
 {
-    return Target.IsValid() && FVector::DistSquared(Controller->GetPawn()->GetActorLocation(), Target->GetActorLocation())
+    return Target.IsValid() && FVector::DistSquared2D(Controller->GetPawn()->GetActorLocation(), Target->GetActorLocation())
         <= FMath::Square(AttackRange);
 }
 
@@ -689,10 +768,6 @@ void UHeroCombat::StartAttack()
     }
     if (Swing == EHeroAbility::PowerPunch)
     {
-        PunchMultiplier = bCounterattack ? 1.5f : bMomentum ? 1.4f : 1.f;
-        if (!bCounterattack && GetRelentlessRemaining() <= 0.f) Energy -= PunchCost;
-        if (bMomentum) MomentumDefenseEnd = Now + 3.f;
-        bCounterattack = bMomentum = false;
         PlayAnimation(PunchClip, AttackInterval);
     }
     else
@@ -710,6 +785,11 @@ void UHeroCombat::ResolveHit()
     FCollisionQueryParams Query;
     Query.AddIgnoredActor(Pawn);
     const bool bBasic = Attack == EHeroAbility::Basic;
+    if (!bBasic && ((!bStationary && !InRange()) || !HasResources(Attack)))
+    {
+        Swing = EHeroAbility::Empty;
+        return;
+    }
     TSet<AActor*> Enemies;
     if (bBasic)
     {
@@ -717,6 +797,10 @@ void UHeroCombat::ResolveHit()
     }
     else
     {
+        PunchMultiplier = bCounterattack ? 1.5f : bMomentum ? 1.4f : 1.f;
+        if (!bCounterattack && GetRelentlessRemaining() <= 0.f) Energy -= PunchCost;
+        if (bMomentum) MomentumDefenseEnd = GetWorld()->TimeSeconds + 3.f;
+        bCounterattack = bMomentum = false;
         WaveOrigin = Origin;
         WaveDirection = Pawn->GetActorForwardVector().GetSafeNormal2D();
         WaveEnd = GetWorld()->TimeSeconds + WaveDuration;
@@ -824,6 +908,7 @@ void UHeroCombat::Update(float DeltaTime)
         return;
     }
     DashMontage = nullptr;
+    if (bFrenzy || PendingPower != EHeroAbility::Empty) return;
     if (!bStationary && (!Target.IsValid() || Target->IsHidden() || !Target->ActorHasTag(TEXT("Enemy"))))
     {
         CancelAttack();
@@ -832,6 +917,11 @@ void UHeroCombat::Update(float DeltaTime)
     if (Swing != EHeroAbility::Empty && Now >= HitAt)
     {
         ResolveHit();
+    }
+    if (!bStationary && Target.IsValid() && (bPunchHeld || bBasicHeld || Queued != EHeroAbility::Empty) && !InRange())
+    {
+        if (!ApproachTarget(Target.Get(), AttackRange)) CancelAttack();
+        return;
     }
     if ((!bStationary && !Target.IsValid()) || Now < NextAttack)
     {
@@ -851,13 +941,9 @@ void UHeroCombat::Update(float DeltaTime)
     }
     if (bStationary || InRange())
     {
+        bChasing = false;
         Controller->StopMovement();
         StartAttack();
-    }
-    else if (!Controller->IsFollowingAPath())
-    {
-        const FVector Offset = Controller->GetPawn()->GetActorLocation() - Target->GetActorLocation();
-        UAIBlueprintHelperLibrary::SimpleMoveToLocation(Controller, Target->GetActorLocation() + Offset.GetSafeNormal2D() * (AttackRange * 0.6f));
     }
 }
 

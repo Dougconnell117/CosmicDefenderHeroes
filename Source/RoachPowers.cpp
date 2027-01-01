@@ -190,6 +190,20 @@ bool UHeroCombat::RushTo(AActor* Enemy)
     return FVector::Dist2D(Hero->GetActorLocation(), Enemy->GetActorLocation()) <= AttackRange;
 }
 
+bool UHeroCombat::IsTargetedPower(EHeroAbility Ability)
+{
+    return Ability == PowerId::Pursuit || Ability == PowerId::Frenzy || Ability == PowerId::Heavy
+        || Ability == PowerId::Rebound || Ability == PowerId::Payback;
+}
+
+float UHeroCombat::PowerRange(EHeroAbility Ability) const
+{
+    if (Ability == PowerId::Pursuit) return 1500.f;
+    if (Ability == PowerId::Challenge) return 800.f;
+    if (Ability == PowerId::Slam) return 500.f;
+    return AttackRange;
+}
+
 bool UHeroCombat::CastPower(EHeroAbility Ability, AActor* Enemy)
 {
     if (!IsUnlocked(Ability) || Health <= 0 || IsCharging() || IsDashing() || (IsStormActive() && Ability != PowerId::Ultimate)
@@ -197,13 +211,23 @@ bool UHeroCombat::CastPower(EHeroAbility Ability, AActor* Enemy)
     const auto& Data = Power(Ability);
     const float Now = GetWorld()->TimeSeconds;
     const FVector Origin = Controller->GetPawn()->GetActorLocation();
-    const bool bTargeted = Ability == PowerId::Pursuit || Ability == PowerId::Frenzy ||
-        Ability == PowerId::Heavy || Ability == PowerId::Rebound || Ability == PowerId::Payback;
-    if (bTargeted)
+    const bool bTargeted = IsTargetedPower(Ability);
+    const bool bAimedArea = (Ability == PowerId::Challenge || Ability == PowerId::Slam)
+        && IsValid(Enemy) && Enemy->ActorHasTag(TEXT("Enemy"));
+    if (bTargeted || bAimedArea)
     {
         if (!IsValid(Enemy) || !Enemy->ActorHasTag(TEXT("Enemy")) || Enemy->IsHidden()) return false;
-        const float Range = Ability == PowerId::Pursuit ? 1500.f : AttackRange;
-        if (FVector::Dist2D(Origin,Enemy->GetActorLocation()) > Range) return false;
+        const float Range = PowerRange(Ability);
+        CancelAttack();
+        Controller->StopMovement();
+        if (FVector::Dist2D(Origin,Enemy->GetActorLocation()) > Range)
+        {
+            if (!ApproachTarget(Enemy, Range)) return false;
+            PowerTarget = Enemy;
+            PendingPower = Ability;
+            return true;
+        }
+        Controller->GetPawn()->SetActorRotation((Enemy->GetActorLocation() - Origin).GetSafeNormal2D().Rotation());
     }
     if (Ability == PowerId::Run)
     {
@@ -222,7 +246,7 @@ bool UHeroCombat::CastPower(EHeroAbility Ability, AActor* Enemy)
     {
         if (bFrenzy) return false;
         bFrenzy = true;
-        FrenzyTarget = Enemy;
+        PowerTarget = Enemy;
         FrenzyTick = Now;
         return true;
     }
@@ -245,7 +269,7 @@ bool UHeroCombat::CastPower(EHeroAbility Ability, AActor* Enemy)
     }
     else if (Ability == PowerId::Challenge || Ability == PowerId::Slam)
     {
-        for (AActor* Victim : NearbyEnemies(Origin, Ability == PowerId::Challenge ? 800.f : 500.f))
+        for (AActor* Victim : NearbyEnemies(Origin, PowerRange(Ability)))
         {
             auto* Knight = Cast<ATrainingKnight>(Victim);
             if (Ability == PowerId::Challenge)
@@ -302,7 +326,7 @@ void UHeroCombat::ResetPowers()
         Controller->GetCharacter()->GetMesh()->SetVisibility(true, true);
     RunStart = StormStart = -1.f;
     bFrenzy = bCounterattack = bMomentum = false;
-    FrenzyTarget.Reset();
+    StopPowerChase();
     UltimateEnd = StoredDamage = PaybackDamage = 0;
     DefenseEnd = MomentumDefenseEnd = HardenedEnd = ThrottleEnd = QuickstepReady = 0;
     RelentlessExpires = 0.f;
@@ -388,26 +412,46 @@ void UHeroCombat::UpdatePowers(float DeltaTime)
         RecoveryHealTick += 1.f;
     }
     if (PaybackDamage > 0 && CanEditPowers() && GetShieldPoints() <= 0) PaybackDamage = 0;
-    if (!bFrenzy) return;
-    auto* Enemy = FrenzyTarget.Get();
-    if (!Enemy || !Enemy->ActorHasTag(TEXT("Enemy")) || Enemy->IsHidden() || IsStormActive() || IsDashing())
+    if (!bFrenzy && PendingPower == PowerId::Empty) return;
+    auto* Enemy = PowerTarget.Get();
+    if (!IsValid(Enemy) || !Enemy->ActorHasTag(TEXT("Enemy")) || Enemy->IsHidden() || IsStormActive() || IsDashing()
+        || IsCharging() || (bFrenzy && !HasResources(PowerId::Frenzy)))
     {
-        bFrenzy = false;
+        StopPowerChase();
         return;
     }
+    const FVector Offset = Enemy->GetActorLocation() - Controller->GetPawn()->GetActorLocation();
+    const float Range = PowerRange(PendingPower);
+    if (Offset.Size2D() > Range)
+    {
+        if (!ApproachTarget(Enemy, Range)) StopPowerChase();
+        FrenzyTick = Now;
+        return;
+    }
+    if (bChasing)
+    {
+        Controller->StopMovement();
+        bChasing = false;
+        FrenzyTick = Now;
+    }
+    if (PendingPower != PowerId::Empty)
+    {
+        const auto Ability = PendingPower;
+        StopPowerChase();
+        if (!CastPower(Ability, Enemy)) return;
+        if (!bFrenzy) return;
+    }
+    Controller->GetPawn()->SetActorRotation(Offset.GetSafeNormal2D().Rotation());
     const float PaidTime = FMath::Clamp(Now - RelentlessExpires, 0.f, DeltaTime);
     const float UntilEmpty = Energy / 60.f;
     Energy = FMath::Max(0.f, Energy - PaidTime * 60.f);
     const float End = Now - PaidTime + FMath::Min(PaidTime, UntilEmpty);
     while (FrenzyTick <= End && Enemy->ActorHasTag(TEXT("Enemy")))
     {
-        if (FVector::Dist2D(Enemy->GetActorLocation(),Controller->GetPawn()->GetActorLocation()) <= AttackRange)
-        {
-            HitEnemy(Enemy,FMath::FRandRange(12.f,18.f),PowerId::Frenzy);
-            PlayAnimation(Attacks[ComboIndex],.25f);
-            ComboIndex = (ComboIndex + 1) % Attacks.Num();
-        }
+        HitEnemy(Enemy,FMath::FRandRange(12.f,18.f),PowerId::Frenzy);
+        PlayAnimation(Attacks[ComboIndex],.25f);
+        ComboIndex = (ComboIndex + 1) % Attacks.Num();
         FrenzyTick += .25f;
     }
-    if (Energy <= 0 && GetRelentlessRemaining() <= 0.f) bFrenzy = false;
+    if (Energy <= 0 && GetRelentlessRemaining() <= 0.f) StopPowerChase();
 }
