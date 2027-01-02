@@ -5,6 +5,8 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Engine/World.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Components/StaticMeshComponent.h"
 
 
@@ -155,6 +157,11 @@ void UHeroCombat::RestoreLoadout()
 {
     Slots = GetDefault<UHeroCombat>()->Slots;
     ApplyBindings(false);
+    if (FParse::Param(FCommandLine::Get(), TEXT("RosterLevel60")))
+    {
+        SetTestLevel(60);
+        return;
+    }
     if (Equipment->Loadout.Num() == Slots.Num())
     {
         for (int32 i = 0; i < Slots.Num(); ++i)

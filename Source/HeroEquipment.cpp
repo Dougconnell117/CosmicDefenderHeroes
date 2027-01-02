@@ -84,7 +84,6 @@ UHeroEquipment::UHeroEquipment()
 
 UTexture2D* UHeroEquipment::GetIcon(EGearSlot Slot) const
 {
-    if (IsRose()) return nullptr;
     if (IsHyper()) return HyperIcons[int32(Slot)];
     return Icons[static_cast<int32>(Slot)];
 }

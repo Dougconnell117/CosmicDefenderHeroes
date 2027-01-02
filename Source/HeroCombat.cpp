@@ -184,7 +184,28 @@ UHeroCombat::UHeroCombat()
 
 UTexture2D* UHeroCombat::GetSlotIcon(const FHeroSlot& Slot) const
 {
-    if (IsRose()) return nullptr;
+    if (IsRose())
+    {
+        // Rose uses the shared hand-painted icon language until her bespoke art pass lands.
+        static const EHeroAbility RoseIconMap[] = {
+            EHeroAbility::Basic, EHeroAbility::PowerPunch, EHeroAbility::Dash,
+            EHeroAbility::Shield, EHeroAbility::DashPunch, EHeroAbility::EnergyRecovery,
+            EHeroAbility::Pursuit, EHeroAbility::Storm, EHeroAbility::Rebound,
+            EHeroAbility::Frenzy, EHeroAbility::Relentless, EHeroAbility::Heavy,
+            EHeroAbility::Challenge, EHeroAbility::Payback, EHeroAbility::Storm,
+            EHeroAbility::Storm, EHeroAbility::Storm, EHeroAbility::Ultimate
+        };
+        const int32 Index = FMath::Clamp(int32(Slot.Ability), 0, UE_ARRAY_COUNT(RoseIconMap)-1);
+        const EHeroAbility Source = RoseIconMap[Index];
+        if (Source == EHeroAbility::Basic) return BasicIcon;
+        if (Source == EHeroAbility::PowerPunch) return PunchIcon;
+        if (Source == EHeroAbility::Dash) return DashIcon;
+        if (Source == EHeroAbility::Shield) return ShieldIcon;
+        if (Source == EHeroAbility::DashPunch) return DashPunchIcon;
+        if (Source == EHeroAbility::EnergyRecovery) return RecoveryIcon;
+        const int32 PowerIndex = int32(Source) - int32(EHeroAbility::Pursuit);
+        return PowerIcons.IsValidIndex(PowerIndex) ? PowerIcons[PowerIndex].Get() : nullptr;
+    }
     if (IsHyper())
     {
         if (Slot.Ability == EHeroAbility::Basic) return HyperPowerIcons[0];
@@ -209,7 +230,13 @@ UTexture2D* UHeroCombat::GetSlotIcon(const FHeroSlot& Slot) const
 
 UTexture2D* UHeroCombat::GetTalentIcon(int32 Index) const
 {
-    if (!IsRoach()) return nullptr;
+    if (IsRose())
+    {
+        // Reuse the readable silhouette set for Rose talents; each talent still has its own slot.
+        static const int32 RoseTalentMap[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 };
+        const int32 Source = RoseTalentMap[FMath::Clamp(Index, 0, UE_ARRAY_COUNT(RoseTalentMap)-1)];
+        return TalentIcons.IsValidIndex(Source) ? TalentIcons[Source].Get() : nullptr;
+    }
     return TalentIcons.IsValidIndex(Index) ? TalentIcons[Index].Get() : nullptr;
 }
 
