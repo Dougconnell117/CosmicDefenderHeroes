@@ -301,7 +301,8 @@ ATrainingGear::ATrainingGear()
     Card->SetupAttachment(RootComponent);
     Card->SetStaticMesh(Plane.Object);
     Card->SetRelativeRotation(FRotator(0, 135, 0));
-    Card->SetRelativeScale3D(FVector(.575, .575, 1));
+    // Ground gear cards are intentionally compact so loot does not dominate the play space.
+    Card->SetRelativeScale3D(FVector(.2875, .2875, 1));
     Card->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Card->SetCanEverAffectNavigation(false);
     Card->SetCastShadow(false);
