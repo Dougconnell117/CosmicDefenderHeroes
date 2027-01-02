@@ -335,6 +335,9 @@ void UHeroCombat::FireRoseBasic()
     Swing = P::Empty;
     auto* Victim = Target.Get();
     if (!IsValid(Victim) || !InRange()) return;
+    const FVector ToVictim = (Victim->GetActorLocation() - Controller->GetPawn()->GetActorLocation()).GetSafeNormal2D();
+    // Melee basics are frontal attacks; a selected enemy behind the hero must be reacquired/faced first.
+    if (FVector::DotProduct(Controller->GetPawn()->GetActorForwardVector().GetSafeNormal2D(), ToVictim) < .25f) return;
     const auto& Data = HeroPower(Ability);
     if (Ability == P::Basic) ShowBlast(Victim->GetActorLocation(),false);
     if (!HitEnemy(Victim,FMath::FRandRange(Data.Minimum,Data.Maximum),Ability)) return;
@@ -540,7 +543,8 @@ bool UHeroCombat::CastHeroPower(P Ability, AActor* Enemy)
         }
         Hero->SetActorRotation((Enemy->GetActorLocation()-Origin).GetSafeNormal2D().Rotation());
     }
-    const FVector Direction = (AimPoint-Origin).GetSafeNormal2D();
+    const FVector Direction = (IsTargetedPower(Ability) && IsValid(Enemy)
+        ? Enemy->GetActorLocation() - Origin : AimPoint - Origin).GetSafeNormal2D();
     const FVector Center = Origin + (AimPoint-Origin).GetClampedToMaxSize2D(1000.f);
     if ((IsHyper() && (Ability == P::Pursuit || Ability == P::Shield || Ability == P::Relentless)
         || IsRose() && (Ability == P::Frenzy || Ability == P::Rebound)) && Direction.IsNearlyZero()) return false;
