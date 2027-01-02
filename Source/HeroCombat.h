@@ -496,7 +496,11 @@ private:
     UPROPERTY()
     TArray<TObjectPtr<UTexture2D>> PowerIcons;
     UPROPERTY()
+    TArray<TObjectPtr<UTexture2D>> RosePowerIcons;
+    UPROPERTY()
     TArray<TObjectPtr<UTexture2D>> TalentIcons;
+    UPROPERTY()
+    TArray<TObjectPtr<UTexture2D>> RoseTalentIcons;
     TWeakObjectPtr<AActor> Target;
     EHeroAbility Queued = EHeroAbility::Empty;
     EHeroAbility Swing = EHeroAbility::Empty;

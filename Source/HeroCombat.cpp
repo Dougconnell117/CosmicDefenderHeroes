@@ -180,6 +180,16 @@ UHeroCombat::UHeroCombat()
         PowerIcons.Add(LoadIcon(Power(EHeroAbility(Index)).Name));
     for (int32 Index = 0; Index < 15; ++Index)
         TalentIcons.Add(LoadIcon(Talent(ERoachTalent(Index)).Name));
+    for (int32 Index = 1; Index <= 18; ++Index)
+    {
+        const FString Path = FString::Printf(TEXT("/Game/Characters/Rose/Icons/T_RosePower_%02d"), Index);
+        RosePowerIcons.Add(ConstructorHelpers::FObjectFinderOptional<UTexture2D>(*Path).Get());
+    }
+    for (int32 Index = 1; Index <= 15; ++Index)
+    {
+        const FString Path = FString::Printf(TEXT("/Game/Characters/Rose/Icons/T_RoseTalent_%02d"), Index);
+        RoseTalentIcons.Add(ConstructorHelpers::FObjectFinderOptional<UTexture2D>(*Path).Get());
+    }
 }
 
 UTexture2D* UHeroCombat::GetSlotIcon(const FHeroSlot& Slot) const
@@ -204,7 +214,7 @@ UTexture2D* UHeroCombat::GetSlotIcon(const FHeroSlot& Slot) const
         if (Source == EHeroAbility::DashPunch) return DashPunchIcon;
         if (Source == EHeroAbility::EnergyRecovery) return RecoveryIcon;
         const int32 PowerIndex = int32(Source) - int32(EHeroAbility::Pursuit);
-        return PowerIcons.IsValidIndex(PowerIndex) ? PowerIcons[PowerIndex].Get() : nullptr;
+        return RosePowerIcons.IsValidIndex(PowerIndex) ? RosePowerIcons[PowerIndex].Get() : nullptr;
     }
     if (IsHyper())
     {
@@ -235,7 +245,7 @@ UTexture2D* UHeroCombat::GetTalentIcon(int32 Index) const
         // Reuse the readable silhouette set for Rose talents; each talent still has its own slot.
         static const int32 RoseTalentMap[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 };
         const int32 Source = RoseTalentMap[FMath::Clamp(Index, 0, UE_ARRAY_COUNT(RoseTalentMap)-1)];
-        return TalentIcons.IsValidIndex(Source) ? TalentIcons[Source].Get() : nullptr;
+        return RoseTalentIcons.IsValidIndex(Source) ? RoseTalentIcons[Source].Get() : nullptr;
     }
     return TalentIcons.IsValidIndex(Index) ? TalentIcons[Index].Get() : nullptr;
 }
