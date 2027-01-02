@@ -295,13 +295,13 @@ void ATrainingBling::Collect(UHeroEquipment& Equipment)
 ATrainingGear::ATrainingGear()
 {
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Plane(TEXT("/Engine/BasicShapes/Plane"));
-    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Surface(TEXT("/Game/Characters/Roach/Gear/M_GearCard"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Surface(TEXT("/Game/Characters/Roach/Gear/M_LootCutout"));
     CardMaterial = Surface.Object;
     Card = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Card"));
     Card->SetupAttachment(RootComponent);
     Card->SetStaticMesh(Plane.Object);
     Card->SetRelativeRotation(FRotator(0, 135, 0));
-    Card->SetRelativeScale3D(FVector(1.15, 1.15, 1));
+    Card->SetRelativeScale3D(FVector(.575, .575, 1));
     Card->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Card->SetCanEverAffectNavigation(false);
     Card->SetCastShadow(false);

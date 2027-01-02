@@ -84,6 +84,7 @@ void UHeroCombat::SelectTalent(ERoachTalent Choice)
 
 bool UHeroCombat::IsUnlocked(EHeroAbility Ability) const
 {
+    if (IsHyper()) return Ability == PowerId::Basic || Ability == PowerId::PowerPunch || Ability == PowerId::Dash;
     return Ability != PowerId::Empty && (bInPractice || Level >= Power(Ability).Level ||
         (bCombatPreview && (Ability == PowerId::DashPunch || Ability == PowerId::EnergyRecovery)));
 }
@@ -119,6 +120,7 @@ float UHeroCombat::GetRelentlessRemaining() const
 float UHeroCombat::GetAttackSpeed() const
 {
     float Speed = Equipment->GetTotal()[EHeroStat::AttackSpeed];
+    if (IsHyper()) return 4.f * Speed / Equipment->GetBase()[EHeroStat::AttackSpeed];
     if (bFrenzy) Speed *= 1.5f;
     if (GetRelentlessRemaining() > 0.f) Speed *= 1.15f;
     return Speed * (IsUltimateActive() ? 1.1f : 1.f);
@@ -152,7 +154,7 @@ float UHeroCombat::DamageModifier(EHeroAbility Ability, AActor* Enemy) const
 
 FString UHeroCombat::DamageRange(EHeroAbility Ability, int32 Rank, bool bAftershock) const
 {
-    const auto& Data = Power(Ability);
+    const auto& Data = HeroPower(Ability);
     if (Data.Maximum <= 0) return TEXT("—");
     const float Scale = Ability == PowerId::Storm || Ability == PowerId::Ultimate ? RankScale(Rank) : 1.f;
     const float Extra = Ability == PowerId::Payback ? PaybackDamage : 0.f;

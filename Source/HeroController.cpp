@@ -83,6 +83,7 @@ void APortalPlayerController::BeginPlay()
 
 void APortalPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 {
+    if (Roster) ToggleRoster();
     CloseBank();
     if (OptionsPage) ToggleOptions();
     CloseVendor();
@@ -101,6 +102,7 @@ void APortalPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 
 void APortalPlayerController::ShowRespawn()
 {
+    if (Roster) ToggleRoster();
     CloseBank();
     if (OptionsPage) ToggleOptions();
     CloseVendor();
@@ -118,7 +120,7 @@ void APortalPlayerController::ShowRespawn()
                 [
                     SNew(SVerticalBox)
                     + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,12)
-                    [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold", 20)).Text(FText::FromString(TEXT("Roach is knocked out")))]
+                    [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold", 20)).Text(FText::FromString(Combat->GetEquipment()->HeroName().ToString() + TEXT(" is knocked out")))]
                     + SVerticalBox::Slot().AutoHeight()
                     [
                         SNew(SButton).HAlign(HAlign_Center).IsFocusable(false).ContentPadding(12)
@@ -448,6 +450,56 @@ void APortalPlayerController::ToggleOptions()
     Viewport->AddViewportWidgetContent(OptionsPage.ToSharedRef(), 30);
 }
 
+void APortalPlayerController::ToggleRoster()
+{
+    auto* Viewport = GetWorld()->GetGameViewport();
+    if (!Viewport) return;
+    if (Roster)
+    {
+        Viewport->RemoveViewportWidgetContent(Roster.ToSharedRef());
+        Roster.Reset();
+        return;
+    }
+    if (!Combat->CanEditPowers()) return;
+    CloseBank();
+    CloseVendor();
+    if (Powers) TogglePowers();
+    if (CharacterSheet) ToggleCharacterSheet();
+    StopMovement();
+    PendingLoot.Reset();
+    bMovingByClick = bResumeClick = false;
+    auto Rows = SNew(SVerticalBox);
+    Rows->AddSlot().AutoHeight().Padding(0,0,0,14)
+        [SNew(STextBlock).Text(FText::FromString(TEXT("Roster"))).Font(FCoreStyle::GetDefaultFontStyle("Bold",20))];
+    for (bool bHyper : {false,true})
+    {
+        const bool bCurrent = Combat->IsHyper() == bHyper;
+        const FString Name = bHyper ? TEXT("Hyper") : TEXT("Roach");
+        Rows->AddSlot().AutoHeight().Padding(0,4)
+        [
+            SNew(SButton).IsFocusable(false).ContentPadding(18)
+            .Text(FText::FromString(bCurrent ? Name + TEXT("   •   Active") : Name))
+            .OnClicked_Lambda([this,bHyper]
+            {
+                ToggleRoster();
+                if (Combat->IsHyper() != bHyper && Combat->CanEditPowers())
+                {
+                    Combat->SwitchHero();
+                    auto* GameViewport = GetWorld()->GetGameViewport();
+                    GameViewport->RemoveViewportWidgetContent(HeroHUD.ToSharedRef());
+                    HeroHUD = CreateHeroHUD(this);
+                    GameViewport->AddViewportWidgetContent(HeroHUD.ToSharedRef());
+                }
+                return FReply::Handled();
+            })
+        ];
+    }
+    Roster = SNew(SBorder).HAlign(HAlign_Center).VAlign(VAlign_Center)
+        .BorderBackgroundColor(FLinearColor(0,0,0,.55f))
+        [SNew(SBorder).Padding(24).BorderBackgroundColor(FLinearColor(.02f,.03f,.05f))[Rows]];
+    Viewport->AddViewportWidgetContent(Roster.ToSharedRef(),30);
+}
+
 void APortalPlayerController::ToggleCharacterSheet()
 {
     CloseBank();
@@ -487,6 +539,17 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
             }
             else if (Params.Key == EKeys::Escape) { ToggleOptions(); ToggleOptions(); }
         }
+        return true;
+    }
+    if (Combat->IsLanding()) return true;
+    if (Params.Key == EKeys::T && !OptionsPage && !DonationPrompt)
+    {
+        if (Params.Event == IE_Pressed) ToggleRoster();
+        return true;
+    }
+    if (Roster)
+    {
+        if (Params.Key == EKeys::Escape && Params.Event == IE_Pressed) ToggleRoster();
         return true;
     }
     if (Params.Key == Combat->GetBinding(UHeroCombat::PowersMenu))
@@ -604,6 +667,20 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
     if (Ability == EHeroAbility::PowerPunch && (Params.Event == IE_Pressed || Params.Event == IE_DoubleClick || Params.Event == IE_Released))
     {
         bPowerHeld = Params.Event != IE_Released;
+        if (Combat->IsHyper() && bPowerHeld && !Combat->IsDashing())
+        {
+            StopMovement();
+            PendingLoot.Reset();
+            bMovingByClick = bResumeClick = false;
+            Combat->CancelAttack();
+            FHitResult Aim;
+            FVector Origin, Ray;
+            if (DeprojectMousePositionToWorld(Origin, Ray) && !FMath::IsNearlyZero(Ray.Z))
+                Aim.ImpactPoint = Origin + Ray * ((GetPawn()->GetActorLocation().Z - Origin.Z) / Ray.Z);
+            else Aim.ImpactPoint = GetPawn()->GetActorLocation() + GetPawn()->GetActorForwardVector()*1000.f;
+            Combat->AimStationary(Aim, Ability);
+            return true;
+        }
     }
     if (bClick || Ability != EHeroAbility::Empty)
     {
@@ -734,7 +811,16 @@ void APortalPlayerController::PlayerTick(float DeltaTime)
         bResumeClick = false;
         FHitResult Hit;
         const EHeroAbility Held = bPowerHeld ? EHeroAbility::PowerPunch : Combat->AbilityForKey(EKeys::LeftMouseButton);
-        if ((bLeftHeld || bPowerHeld) && GetHitResultUnderCursor(ECC_Visibility, true, Hit) && bShiftHeld)
+        if (Combat->IsHyper() && bPowerHeld)
+        {
+            FVector Origin, Ray;
+            if (DeprojectMousePositionToWorld(Origin, Ray) && !FMath::IsNearlyZero(Ray.Z))
+            {
+                Hit.ImpactPoint = Origin + Ray * ((GetPawn()->GetActorLocation().Z - Origin.Z) / Ray.Z);
+                Combat->AimStationary(Hit, Held);
+            }
+        }
+        else if ((bLeftHeld || bPowerHeld) && GetHitResultUnderCursor(ECC_Visibility, true, Hit) && bShiftHeld)
         {
             Combat->AimStationary(Hit, Held);
         }
@@ -754,7 +840,16 @@ void APortalPlayerController::PlayerTick(float DeltaTime)
     if (Combat->IsStationary())
     {
         FHitResult Hit;
-        if (GetHitResultUnderCursor(ECC_Visibility, true, Hit))
+        if (Combat->IsHyper())
+        {
+            FVector Origin, Ray;
+            if (DeprojectMousePositionToWorld(Origin, Ray) && !FMath::IsNearlyZero(Ray.Z))
+            {
+                Hit.ImpactPoint = Origin + Ray * ((GetPawn()->GetActorLocation().Z - Origin.Z) / Ray.Z);
+                Combat->AimStationary(Hit, EHeroAbility::Empty);
+            }
+        }
+        else if (GetHitResultUnderCursor(ECC_Visibility, true, Hit))
         {
             Combat->AimStationary(Hit, EHeroAbility::Empty);
         }

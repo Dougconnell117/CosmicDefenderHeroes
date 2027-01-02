@@ -15,6 +15,7 @@ class UTexture2D;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UStaticMesh;
+class USkeletalMesh;
 class UHeroEquipment;
 
 UENUM()
@@ -118,6 +119,14 @@ class UHeroCombat : public UActorComponent
 public:
     UHeroCombat();
     void Initialize(APortalPlayerController* Owner);
+    bool IsHyper() const;
+    bool IsLanding() const { return LandingTime > 0.f; }
+    void SwitchHero();
+    const FRoachPower& HeroPower(EHeroAbility Ability) const;
+    void LoadHeroAssets();
+    const TArray<FVector>& GetArrowEnds() const { return ArrowEnds; }
+    FVector GetArrowOrigin() const { return ArrowOrigin; }
+    float GetArrowFade() const;
     void Respawn();
     FString GetBasicDamageRange() const;
     EHeroAbility AbilityForKey(FKey Key) const;
@@ -212,6 +221,39 @@ public:
     float GetShieldCapacity() const { return 0.3f * GetMaxHealth(); }
 
 private:
+    void ApplyHeroModel();
+    void UpdateLanding(float DeltaTime);
+    void FireArrows();
+    void UpdateArrows();
+    UPROPERTY(Config, EditAnywhere, Category="Hyper", meta=(ClampMin="1"))
+    float ArrowLength = 75.f;
+    UPROPERTY()
+    TObjectPtr<UStaticMesh> ArrowMesh;
+    UPROPERTY()
+    TArray<TObjectPtr<UStaticMeshComponent>> FlightArrows;
+    UPROPERTY()
+    TObjectPtr<UStaticMeshComponent> NockedArrow;
+    bool IsBowRaised() const;
+    void UpdateHyperAnimation();
+    UPROPERTY()
+    TArray<TObjectPtr<UAnimSequence>> ArcherClips;
+    UPROPERTY()
+    TObjectPtr<UAnimMontage> ArcherMontage;
+    int32 ArcherMotion = INDEX_NONE;
+    float ArcherActionEnd = 0;
+    float LandingTime = 0.f;
+    FVector MeshOffset = FVector::ZeroVector;
+    float ArrowTime = 0.f;
+    FVector ArrowOrigin = FVector::ZeroVector;
+    TArray<FVector> ArrowEnds;
+    UPROPERTY()
+    TObjectPtr<USkeletalMesh> RoachMesh;
+    UPROPERTY()
+    TObjectPtr<USkeletalMesh> HyperMesh;
+    UPROPERTY()
+    TArray<TObjectPtr<UTexture2D>> HyperPowerIcons;
+    UPROPERTY()
+    TArray<TObjectPtr<UStaticMeshComponent>> Bow;
     FKey Bindings[BindingCount];
     void LoadBindings();
     void ApplyBindings(bool bSave);

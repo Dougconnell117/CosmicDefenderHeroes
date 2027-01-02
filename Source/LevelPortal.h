@@ -24,6 +24,7 @@ public:
     void ToggleOptions();
     void ToggleCharacterSheet();
     void TogglePowers();
+    void ToggleRoster();
     void ShowRespawn();
 
 protected:
@@ -51,6 +52,7 @@ private:
     TSharedPtr<class SWidget> HeroHUD;
     TSharedPtr<class SWidget> CharacterSheet;
     TSharedPtr<class SWidget> Powers;
+    TSharedPtr<class SWidget> Roster;
     TSharedPtr<class SWidget> RespawnPrompt;
     FTransform RespawnPoint;
     float RespawnAt = 0.f;

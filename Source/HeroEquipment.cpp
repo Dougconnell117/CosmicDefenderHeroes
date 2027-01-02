@@ -14,6 +14,7 @@ namespace
     const FName TrialSet(TEXT("Carapace"));
     // Attribute order follows EHeroAttribute. Each hero defines their own starting profile.
     constexpr int32 RoachAttributes[] = {3, 2, 2, 3, 1, 1};
+    constexpr int32 HyperAttributes[] = {2, 1, 3, 3, 2, 1};
     static_assert(UE_ARRAY_COUNT(RoachAttributes) == int32(EHeroAttribute::Count));
     const TCHAR* CostumeParts[] = {TEXT("Fists"), TEXT("Helmet"), TEXT("Chest"), TEXT("Belt"), TEXT("Boots"), TEXT("Shell")};
     static_assert(UE_ARRAY_COUNT(CostumeParts) == SlotCount);
@@ -67,6 +68,12 @@ FString UHeroEquipment::FormatStat(EHeroStat Stat, float Value)
 
 UHeroEquipment::UHeroEquipment()
 {
+    for (int32 i = 0; i < SlotCount; ++i)
+    {
+        const FString Path = FString::Printf(TEXT("/Game/Characters/Hyper/Gear/T_%s"), SlotName(EGearSlot(i)));
+        ConstructorHelpers::FObjectFinderOptional<UTexture2D> Icon(*Path);
+        HyperIcons.Add(Icon.Get());
+    }
     for (const TCHAR* Name : CostumeParts)
     {
         ConstructorHelpers::FObjectFinder<UTexture2D> Icon(*FString::Printf(TEXT("/Game/Characters/Roach/Gear/T_%s"), Name));
@@ -76,6 +83,7 @@ UHeroEquipment::UHeroEquipment()
 
 UTexture2D* UHeroEquipment::GetIcon(EGearSlot Slot) const
 {
+    if (bHyper) return HyperIcons[int32(Slot)];
     return Icons[static_cast<int32>(Slot)];
 }
 
@@ -132,6 +140,7 @@ void UHeroEquipment::RefreshStock()
             Stock.Add(RollGear(static_cast<EGearSlot>(Slot), Grade, HeroLevel));
         }
     }
+    if (bHyper) return;
     for (int32 Slot = 0; Slot < SlotCount; ++Slot)
     {
         Stock.Add(RollGear(static_cast<EGearSlot>(Slot), EGearQuality::Rare, HeroLevel, TrialSet));
@@ -182,7 +191,7 @@ FHeroGear UHeroEquipment::RollGear(EGearSlot Slot, EGearQuality Quality, int32 L
 
 float UHeroEquipment::GetPreferredDamageMultiplier() const
 {
-    const float Preferred = GetAttribute(EHeroAttribute::Constitution) + GetAttribute(EHeroAttribute::Speed);
+    const float Preferred = GetAttribute(bHyper ? EHeroAttribute::Dexterity : EHeroAttribute::Constitution) + GetAttribute(EHeroAttribute::Speed);
     return 1.f + Preferred * 0.05f;
 }
 
@@ -229,7 +238,7 @@ namespace
     constexpr const TCHAR* SaveSlot = TEXT("RoachProgress");
     struct FProgress
     {
-        int32 Version = 9;
+        int32 Version = 10;
         int32 Level = 1;
         float XP = 0;
         int32 Blings = 0;
@@ -242,11 +251,13 @@ namespace
         int32 Rank = 1;
         int32 Upgrades = 0;
         TArray<FStorageTab> Storage{FStorageTab{}};
+        uint8 Hyper = 0;
+        FHeroBuild Other;
 
         bool Serialize(FArchive& Ar)
         {
             Ar << Version << Level << XP << Blings << Quest;
-            if (Ar.IsError() || Version < 1 || Version > 9 || Level < 1 || Level > 60 || !FMath::IsFinite(XP)
+            if (Ar.IsError() || Version < 1 || Version > 10 || Level < 1 || Level > 60 || !FMath::IsFinite(XP)
                 || XP < 0 || Blings < 0 || Quest > 3) return false;
             const auto SerializeItems = [&](TArray<FHeroGear>* Items, int32 Limit)
             {
@@ -334,6 +345,24 @@ namespace
                         || !SerializeItems(&Tab.Items, FStorageTab::Capacity)) return false;
                 }
             }
+            if (Version >= 10)
+            {
+                Ar << Hyper << Other.Level << Other.XP;
+                if (Hyper > 1 || Other.Level < 1 || Other.Level > 60 || !FMath::IsFinite(Other.XP) || Other.XP < 0
+                    || !SerializeItems(&Other.Worn, SlotCount)) return false;
+                int32 Count = Other.Loadout.Num();
+                Ar << Count;
+                if (Count != 0 && Count != 8) return false;
+                Other.Loadout.SetNum(Count);
+                for (uint8& Ability : Other.Loadout)
+                {
+                    Ar << Ability;
+                    if (Ability > 16 || Ability == 9) return false;
+                }
+                for (uint8& Choice : Other.Choices) { Ar << Choice; if (Choice > 3) return false; }
+                Ar << Other.Rank << Other.Upgrades;
+                if (Other.Rank < 1 || Other.Rank > 20 || Other.Upgrades < 0) return false;
+            }
             return !Ar.IsError() && Reputation >= 0;
         }
     };
@@ -351,7 +380,9 @@ void UHeroEquipment::StartLevelTest(int32 NewLevel)
 void UHeroEquipment::SaveProgress() const
 {
     if (bLevelTest || FParse::Param(FCommandLine::Get(), TEXT("CombatPreview"))) return;
-    FProgress Data{9, HeroLevel, XP, Blings, uint8(TrainingQuest), Bag, Worn, Loadout, Buyback, VendorReputation};
+    FProgress Data{10, HeroLevel, XP, Blings, uint8(TrainingQuest), Bag, Worn, Loadout, Buyback, VendorReputation};
+    Data.Hyper = bHyper;
+    Data.Other = OtherHero;
     Data.Storage = Storage;
     FMemory::Memcpy(Data.Choices, TalentChoices, sizeof(TalentChoices));
     Data.Rank = UltimateRank;
@@ -382,11 +413,42 @@ void UHeroEquipment::LoadProgress()
     FMemory::Memcpy(TalentChoices, Data.Choices, sizeof(TalentChoices));
     UltimateRank = Data.Rank;
     UltimateUpgrades = Data.Upgrades;
+    bHyper = Data.Hyper != 0;
+    OtherHero = MoveTemp(Data.Other);
+    for (auto& Item : Worn) Item.RequiredHero = HeroName();
+    for (auto& Item : OtherHero.Worn) Item.RequiredHero = bHyper ? TEXT("Roach") : TEXT("Hyper");
+    for (auto& Item : Bag) if (Item.bAccountBound && Item.RequiredHero.IsNone()) Item.RequiredHero = TEXT("Roach");
+    for (auto& Tab : Storage)
+        for (auto& Item : Tab.Items) if (Item.bAccountBound && Item.RequiredHero.IsNone()) Item.RequiredHero = TEXT("Roach");
+    for (auto& Item : Buyback) if (Item.bAccountBound && Item.RequiredHero.IsNone()) Item.RequiredHero = TEXT("Roach");
+    for (int32 i = 0; i < int32(EHeroAttribute::Count); ++i)
+        Base.Attributes[i] = bHyper ? HyperAttributes[i] : RoachAttributes[i];
+    Base[EHeroStat::EnergyOnHit] = bHyper ? 0.f : EnergyOnHit;
     Recalculate();
+}
+
+void UHeroEquipment::SwitchHero()
+{
+    Swap(HeroLevel, OtherHero.Level);
+    Swap(XP, OtherHero.XP);
+    Swap(Worn, OtherHero.Worn);
+    Swap(Loadout, OtherHero.Loadout);
+    for (int32 i = 0; i < 5; ++i) Swap(TalentChoices[i], OtherHero.Choices[i]);
+    Swap(UltimateRank, OtherHero.Rank);
+    Swap(UltimateUpgrades, OtherHero.Upgrades);
+    bHyper = !bHyper;
+    for (int32 i = 0; i < int32(EHeroAttribute::Count); ++i)
+        Base.Attributes[i] = bHyper ? HyperAttributes[i] : RoachAttributes[i];
+    Base[EHeroStat::EnergyOnHit] = bHyper ? 0.f : EnergyOnHit;
+    ++BagRevision;
+    RefreshStock();
+    Recalculate();
+    SaveProgress();
 }
 
 void UHeroEquipment::ResetProgress()
 {
+    OtherHero = FHeroBuild{};
     HeroLevel = 1;
     Loadout.Reset();
     FMemory::Memzero(TalentChoices, sizeof(TalentChoices));
@@ -513,10 +575,10 @@ void UHeroEquipment::Equip(int32 Index)
 {
     if (!Bag.IsValidIndex(Index)) return;
     FHeroGear Item = Bag[Index];
-    const FName Hero(TEXT("Roach"));
+    const FName Hero = HeroName();
     if (!Item.CanEquip(Hero)) return;
     Item.bAccountBound = true;
-    if (Item.bLockToHeroOnEquip) Item.RequiredHero = Hero;
+    Item.RequiredHero = Hero;
     Bag.RemoveAt(Index);
     const int32 Previous = Worn.IndexOfByPredicate([&Item](const FHeroGear& Other) { return Other.Slot == Item.Slot; });
     if (Previous != INDEX_NONE)

@@ -14,6 +14,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Images/SImage.h"
 #include "Engine/Texture2D.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -70,12 +71,21 @@ public:
     {
         Controller = Args._Controller;
         Equipment = Controller->GetCombat()->GetEquipment();
+        auto* EmptyMaterial = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Characters/Hyper/M_EmptySlot.M_EmptySlot"));
         for (int32 Index = 0; Index < static_cast<int32>(EGearSlot::Count); ++Index)
         {
             auto& Brush = Icons[Index];
             Brush.SetResourceObject(Equipment->GetIcon(static_cast<EGearSlot>(Index)));
             Brush.ImageSize = FVector2D(60, 60);
             Brush.DrawAs = ESlateBrushDrawType::Image;
+            if (EmptyMaterial)
+            {
+                auto* Instance = UMaterialInstanceDynamic::Create(EmptyMaterial,Controller.Get());
+                Instance->SetTextureParameterValue(TEXT("Item"),Equipment->GetIcon(EGearSlot(Index)));
+                EmptyMaterials.Emplace(Instance);
+                EmptyIcons[Index] = Brush;
+                EmptyIcons[Index].SetResourceObject(Instance);
+            }
         }
         SetVisibility(EVisibility::SelfHitTestInvisible);
         SheetArt.Reset(LoadObject<UTexture2D>(nullptr, TEXT("/Game/Characters/Roach/T_RoachSheet.T_RoachSheet")));
@@ -158,6 +168,17 @@ public:
                 ]
             ]
         ];
+        if (Equipment->IsHyper())
+        {
+            Portrait.SetResourceObject(LoadObject<UTexture2D>(nullptr,TEXT("/Game/Characters/Hyper/T_Portrait.T_Portrait")));
+            Portrait.DrawAs = ESlateBrushDrawType::Image;
+            Canvas->AddSlot().Alignment(FVector2D::ZeroVector).Offset(FMargin(535,148,168,274))
+                [SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(.02f,.03f,.04f))
+                    .VAlign(VAlign_Center)[SNew(SBox).HeightOverride(168)[SNew(SImage).Image(&Portrait)]]];
+            Canvas->AddSlot().Alignment(FVector2D::ZeroVector).Offset(FMargin(22,20,155,46))
+                [SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(.02f,.03f,.04f))
+                    .VAlign(VAlign_Center)[Text(TEXT("HYPER"),Gold,20)]];
+        }
         Refresh();
     }
 
@@ -168,6 +189,9 @@ private:
     TWeakObjectPtr<UHeroEquipment> Equipment;
     TStrongObjectPtr<UTexture2D> SheetArt;
     FSlateBrush Background;
+    FSlateBrush Portrait;
+    TArray<TStrongObjectPtr<UMaterialInstanceDynamic>> EmptyMaterials;
+    FSlateBrush EmptyIcons[int32(EGearSlot::Count)];
     TSharedPtr<SConstraintCanvas> Canvas;
     TSharedPtr<SUniformGridPanel> Grid;
     TSharedPtr<SBorder> Info;
@@ -216,7 +240,7 @@ private:
     void AddFooter(SVerticalBox& Rows, const FHeroGear& Item)
     {
         Rows.AddSlot().AutoHeight().Padding(0,4,0,0)
-        [Text(Item.BindingText(), Item.CanEquip(TEXT("Roach")) ? Muted : FLinearColor::Red, 10)];
+        [Text(Item.BindingText(), Item.CanEquip(Equipment->HeroName()) ? Muted : FLinearColor::Red, 10)];
         Rows.AddSlot().FillHeight(1).VAlign(VAlign_Bottom).Padding(0,4,0,0)
         [
             SNew(SBorder).Padding(0,1).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
@@ -304,6 +328,17 @@ private:
         }
         const FVector2D Positions[] = {{708,148},{437,148},{437,254},{437,360},{708,254},{708,360}};
         const auto& Worn = Equipment->GetWorn();
+        for (int32 i = 0; i < int32(EGearSlot::Count); ++i)
+        {
+            if (Worn.ContainsByPredicate([i](const FHeroGear& Item) { return int32(Item.Slot) == i; })) continue;
+            const auto Point = Positions[i];
+            auto Entry = SNew(SBorder).Padding(2).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+                .BorderBackgroundColor(FLinearColor::Black).HAlign(HAlign_Center).VAlign(VAlign_Center)
+                .ToolTipText(FText::FromString(Equipment->IsHyper() && i == int32(EGearSlot::Trinket) ? TEXT("Quiver") : UHeroEquipment::SlotName(EGearSlot(i))))
+                [SNew(SImage).Image(&EmptyIcons[i]).ColorAndOpacity(FLinearColor(.28f,.28f,.28f))];
+            WornButtons.Add(Entry);
+            Canvas->AddSlot().Alignment(FVector2D::ZeroVector).Offset(FMargin(Point.X,Point.Y,94,62))[Entry];
+        }
         for (int32 Index = 0; Canvas && Index < Worn.Num(); ++Index)
         {
             const auto Point = Positions[static_cast<int32>(Worn[Index].Slot)];

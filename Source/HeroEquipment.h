@@ -64,6 +64,17 @@ struct FHeroGear
     FLinearColor GetColor() const;
 };
 
+struct FHeroBuild
+{
+    int32 Level = 1;
+    float XP = 0;
+    TArray<FHeroGear> Worn;
+    TArray<uint8> Loadout;
+    uint8 Choices[5]{};
+    int32 Rank = 1;
+    int32 Upgrades = 0;
+};
+
 struct FStorageTab
 {
     static constexpr int32 Capacity = 30;
@@ -81,6 +92,9 @@ public:
     enum class EQuest { Available, Accepted, Ready, Complete };
     EQuest TrainingQuest = EQuest::Available;
     int32 HeroLevel = 1;
+    bool IsHyper() const { return bHyper; }
+    FName HeroName() const { return bHyper ? TEXT("Hyper") : TEXT("Roach"); }
+    void SwitchHero();
     bool IsLevelTest() const { return bLevelTest; }
     void StartLevelTest(int32 NewLevel);
     TArray<uint8> Loadout;
@@ -178,6 +192,10 @@ private:
     FHeroStats Total;
     UPROPERTY()
     TArray<TObjectPtr<UTexture2D>> Icons;
+    UPROPERTY()
+    TArray<TObjectPtr<UTexture2D>> HyperIcons;
+    bool bHyper = false;
+    FHeroBuild OtherHero;
     TArray<FHeroGear> Stock;
     int32 Blings = 0;
     int32 VendorReputation = 0;

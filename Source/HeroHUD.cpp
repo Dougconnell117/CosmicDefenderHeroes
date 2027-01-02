@@ -4,6 +4,7 @@
 #include "LevelPortal.h"
 #include "EngineUtils.h"
 #include "Engine/Texture2D.h"
+#include "UObject/StrongObjectPtr.h"
 
 
 #include "Framework/Application/SlateApplication.h"
@@ -23,6 +24,11 @@ public:
     void Construct(const FArguments& Args)
     {
         Controller = Args._Controller;
+        HealthArt.Reset(LoadObject<UTexture2D>(nullptr,TEXT("/Game/UI/T_Health.T_Health")));
+        QuiverArt.Reset(LoadObject<UTexture2D>(nullptr,TEXT("/Game/UI/T_Quiver.T_Quiver")));
+        HealthBrush.SetResourceObject(HealthArt.Get());
+        QuiverBrush.SetResourceObject(QuiverArt.Get());
+        HealthBrush.DrawAs = QuiverBrush.DrawAs = ESlateBrushDrawType::Image;
         SetVisibility(EVisibility::HitTestInvisible);
         const UHeroCombat& Combat = *Controller->GetCombat();
         for (int32 Index = 1; Index < int32(EHeroAbility::Count); ++Index)
@@ -166,21 +172,64 @@ public:
         }
         const auto DrawRing = [&](float X, float Value, float Maximum, FLinearColor Color, bool bFlash)
         {
+            const bool bQuiver = Combat.IsHyper() && X == 640.f;
+            const FSlateBrush* Art = X == 0.f ? &HealthBrush : bQuiver ? &QuiverBrush : nullptr;
+            const bool bTextured = Art && Art->GetResourceObject();
             const auto Number = [&](float Amount, float Y, float Size, FLinearColor Tint)
             {
                 const FString Text = FString::FromInt(FMath::RoundToInt(Amount));
-                const FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Bold", FMath::Max(9, FMath::RoundToInt(Size * Scale)));
-                const FVector2D Extent = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text, Font);
+                auto Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+                int32 Points = FMath::Max(1, FMath::RoundToInt(Size * Scale));
+                FSlateFontInfo Font;
+                FVector2D Extent;
+                do
+                {
+                    Font = FCoreStyle::GetDefaultFontStyle("Bold", Points--);
+                    Extent = Measure->Measure(Text, Font);
+                }
+                while (Points > 0 && bTextured && (Extent.X > 33 * Scale || Extent.Y > Size * Scale));
                 FSlateDrawElement::MakeText(Out, Layer + 2,
                     Rect(X + 60 - Extent.X / (2 * Scale), Y - Extent.Y / (2 * Scale), Extent.X / Scale, Extent.Y / Scale),
                     Text, Font, ESlateDrawEffect::None, Tint);
             };
-            Number(Value, 32, 24, FLinearColor::White);
-            Number(Maximum, 61, 13, FLinearColor(0.65f, 0.7f, 0.8f));
-            const float Fill = bFlash ? 1.f : Value / Maximum;
+            Number(Value, bTextured ? 38.f : 32.f, bTextured ? 15.f : 24.f, FLinearColor::White);
+            Number(Maximum, bTextured ? 51.f : 61.f, bTextured ? 10.f : 13.f, FLinearColor(.8f,.84f,.9f));
+            const float Fill = bFlash ? 1.f : FMath::Clamp(Value / Maximum, 0.f, 1.f);
             static const FSlateRoundedBoxBrush Dial(FLinearColor::White);
             FSlateDrawElement::MakeBox(Out, Layer, Rect(X,-16,120,120), &Dial,
                 ESlateDrawEffect::None, Panel);
+            if (bTextured)
+            {
+                // Sample the circular artwork inside each PNG's transparent margins.
+                const FVector2f Center = bQuiver ? FVector2f(1024,1046) : FVector2f(1054,1005);
+                const float Radius = bQuiver ? 812.f : 686.f;
+                const int32 Segments = bQuiver ? 24 : 120;
+                TArray<FSlateVertex> Vertices;
+                TArray<SlateIndex> Indices;
+                const auto Vertex = [&](float Angle, float Distance, FColor Tint)
+                {
+                    const FVector2f Axis(FMath::Sin(Angle), -FMath::Cos(Angle));
+                    const FVector2f Local = FVector2f(Origin) + (FVector2f(X+60,44) + Axis * Distance) * Scale;
+                    const FVector2f UV = (Center + Axis * (Distance * Radius / 60.f)) / 2048.f;
+                    Vertices.Add(FSlateVertex::Make(Geometry.GetAccumulatedRenderTransform(), Local, UV, Tint));
+                };
+                for (int32 Index = 0; Index < Segments; ++Index)
+                {
+                    const float Lit = FMath::Clamp(Fill * Segments - Index, 0.f, 1.f);
+                    const FColor Tint = FMath::Lerp(FLinearColor(.15f,.15f,.15f), FLinearColor::White, Lit).ToFColorSRGB();
+                    const float Start = (Index - (bQuiver ? .5f : 0.f)) * 2.f * PI / Segments;
+                    const float End = Start + 2.f * PI / Segments;
+                    const SlateIndex Base = Vertices.Num();
+                    Vertex(Start, 21.5f, Tint);
+                    Vertex(Start, 60.f, Tint);
+                    Vertex(End, 60.f, Tint);
+                    Vertex(End, 21.5f, Tint);
+                    Indices.Append({Base, SlateIndex(Base+1), SlateIndex(Base+2), Base, SlateIndex(Base+2), SlateIndex(Base+3)});
+                }
+                FSlateDrawElement::MakeCustomVerts(Out, Layer+1,
+                    FSlateApplication::Get().GetRenderer()->GetResourceHandle(*Art), Vertices, Indices, nullptr, 0, 0);
+                return;
+            }
             FSlateDrawElement::MakeLines(Out, Layer + 1, Rect(X,-16,120,120), Ring,
                 ESlateDrawEffect::None, FLinearColor(0.12f, 0.16f, 0.2f), true, 12 * Scale);
             const int32 Segments = FMath::RoundToInt(64 * FMath::Clamp(Fill, 0.f, 1.f));
@@ -237,6 +286,27 @@ public:
                 Stroke(13.f, FLinearColor(1.f, .38f, .01f, .48f));
                 Stroke(5.f, FLinearColor(1.f, .74f, .08f, .9f));
                 Stroke(2.f, FLinearColor(1.f, .98f, .68f, .95f));
+            }
+        }
+        if (Combat.IsHyper() && Combat.GetArrowFade() > 0.f)
+        {
+            FVector2D Start;
+            if (Controller->ProjectWorldLocationToScreen(Combat.GetArrowOrigin(),Start))
+            {
+                const FVector2D Offset = Geometry.LocalToAbsolute(FVector2D::ZeroVector);
+                for (const FVector& End : Combat.GetArrowEnds())
+                {
+                    FVector2D Screen;
+                    if (!Controller->ProjectWorldLocationToScreen(End,Screen)) continue;
+                    const FVector2f A(Geometry.AbsoluteToLocal(Offset+Start));
+                    const float Fade = Combat.GetArrowFade();
+                    const FVector2f B(Geometry.AbsoluteToLocal(Offset+Screen));
+                    const TArray<FVector2f> Trail{FMath::Lerp(A,B,FMath::Max(0.f,.8f-Fade)),FMath::Lerp(A,B,1.f-Fade)};
+                    FSlateDrawElement::MakeLines(Out,Layer,Geometry.ToPaintGeometry(),Trail,
+                        ESlateDrawEffect::None,FLinearColor(1.f,.025f,.01f,.45f*Fade),true,5.f*Scale);
+                    FSlateDrawElement::MakeLines(Out,Layer,Geometry.ToPaintGeometry(),Trail,
+                        ESlateDrawEffect::None,FLinearColor(1.f,.85f,.65f,Fade),true,1.6f*Scale);
+                }
             }
         }
         const float Progress = Combat.GetWaveProgress();
@@ -354,6 +424,8 @@ public:
     }
 
 private:
+    TStrongObjectPtr<UTexture2D> HealthArt, QuiverArt;
+    FSlateBrush HealthBrush, QuiverBrush;
     TMap<UTexture2D*, FSlateBrush> Icons;
     TWeakObjectPtr<APortalPlayerController> Controller;
 };

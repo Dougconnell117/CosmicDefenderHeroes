@@ -116,7 +116,7 @@ public:
         auto* Combat = Controller->GetCombat();
         if (!Combat->CanEditPowers()) return FReply::Handled();
         const auto Point = Location(Geometry,Event);
-        for (int32 Index = 0; Index < 15; ++Index)
+        for (int32 Index = 0; Index < 15 && !Combat->IsHyper(); ++Index)
         {
             if (TalentRect(Index).ContainsPoint(Point))
             {
@@ -124,7 +124,7 @@ public:
                 return FReply::Handled();
             }
         }
-        if (FSlateRect(584,465,837,513).ContainsPoint(Point))
+        if (!Combat->IsHyper() && FSlateRect(584,465,837,513).ContainsPoint(Point))
         {
             Combat->UpgradeUltimate();
             return FReply::Handled();
@@ -188,7 +188,24 @@ public:
         };
         Box(0,0,Width,Height,FLinearColor(.012f,.019f,.03f,.98f));
         Box(0,0,Width,4,Gold);
-        Label(16,10,FString::Printf(TEXT("ROACH    /    POWERS     LV. %d"), Combat->GetLevel()),Gold,16);
+        Label(16,10,FString::Printf(TEXT("%s    /    POWERS     LV. %d"), Combat->IsHyper() ? TEXT("HYPER") : TEXT("ROACH"), Combat->GetLevel()),Gold,16);
+        if (Combat->IsHyper())
+        {
+            int32 Row = 0;
+            for (P Ability : {P::Basic,P::PowerPunch,P::Dash})
+            {
+                const auto& Data = Combat->HeroPower(Ability);
+                const int32 Y = 85 + Row++ * 115;
+                if (const auto* Icon = Icons.Find(Ability))
+                    FSlateDrawElement::MakeBox(Out,Layer+2,Rect(24,Y,70,70),Icon);
+                Label(115,Y,Data.Name,Gold,16);
+                Label(115,Y+26,Data.Description,Blue,12);
+                if (Ability != P::Dash)
+                    Label(115,Y+48,FString::Printf(TEXT("%s per arrow   •   10 m   •   %s"),*Combat->DamageRange(Ability,1),
+                        Ability == P::Basic ? TEXT("+5% per shot") : TEXT("60 arrows")),FLinearColor::White,12);
+            }
+            return Layer + 3;
+        }
         Label(700,12,Combat->CanEditPowers() ? Combat->GetBinding(UHeroCombat::PowersMenu).GetDisplayName().ToString() + TEXT("   CLOSE") : TEXT("COMBAT LOCK"),Gray,12);
         for (int32 Column = 0; Column < 3; ++Column)
         {
