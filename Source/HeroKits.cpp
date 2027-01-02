@@ -661,6 +661,8 @@ bool UHeroCombat::CastHeroPower(P Ability, AActor* Enemy)
     if (bRepeat)
     {
         HeldPower = Ability;
+    if (IsRose() && Ability == P::Shield && RoseDoubleBlastHold)
+        PlayAnimation(RoseDoubleBlastHold, GetStormDuration());
         Target = Enemy;
         NextAttack = Now + 1.f / FMath::Max(.1f,GetAttackSpeed());
     }

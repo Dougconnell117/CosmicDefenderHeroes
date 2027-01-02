@@ -494,6 +494,8 @@ private:
     UPROPERTY()
     TObjectPtr<UTexture2D> RecoveryIcon;
     UPROPERTY()
+    TObjectPtr<UAnimSequence> RoseDoubleBlastHold;
+    UPROPERTY()
     TArray<TObjectPtr<UTexture2D>> PowerIcons;
     UPROPERTY()
     TArray<TObjectPtr<UTexture2D>> RosePowerIcons;

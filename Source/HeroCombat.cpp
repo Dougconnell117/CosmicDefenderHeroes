@@ -165,6 +165,8 @@ UHeroCombat::UHeroCombat()
     ShieldMesh = Sphere.Object;
     ShieldMaterial = ShieldSurface.Object;
     DashIcon = DashArt.Object;
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> RoseHold(TEXT("/Game/Characters/Rose/A_RoseDoubleBlastHold"));
+    RoseDoubleBlastHold = RoseHold.Object;
     static ConstructorHelpers::FObjectFinder<UTexture2D> DashPunchArt(TEXT("/Game/Characters/Roach/Icons/T_DashPunch"));
     static ConstructorHelpers::FObjectFinder<UTexture2D> RecoveryArt(TEXT("/Game/Characters/Roach/Icons/T_EnergyRecovery"));
     DashPunchIcon = DashPunchArt.Object;
