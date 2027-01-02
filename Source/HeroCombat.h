@@ -7,8 +7,10 @@
 #include "InputCoreTypes.h"
 #include "HeroCombat.generated.h"
 
+enum class EHeroId : uint8;
 class APortalPlayerController;
 class UAnimMontage;
+class UAnimInstance;
 class UAnimSequence;
 class UStaticMeshComponent;
 class UTexture2D;
@@ -121,8 +123,30 @@ public:
     void Initialize(APortalPlayerController* Owner);
     bool IsHyper() const;
     bool IsLanding() const { return LandingTime > 0.f; }
-    void SwitchHero();
+    void SwitchHero(EHeroId Hero);
+    bool IsRose() const;
     const FRoachPower& HeroPower(EHeroAbility Ability) const;
+    const FRoachTalent& HeroTalent(int32 Index) const;
+    bool HasChoice(int32 Index) const;
+    void SetRoseStance(bool bTank);
+    bool CanShootMoving() const;
+    bool IsOrbiting() const { return IsStormActive() && !IsRose(); }
+    bool IsRoach() const { return !IsRose() && !IsHyper(); }
+    float GetDamageReduction() const;
+    float GetDodgeChance() const;
+    float GetPowerCost(EHeroAbility Ability) const;
+    float GetSignatureHealing(int32 Rank) const;
+    float GetStormDuration() const;
+    float GetShieldCapacity() const;
+    void SetPowerAim(FVector Point) { AimPoint = Point; }
+    void SetMobileAim(bool bMobile) { bMobileAim = bMobile; }
+    bool HasDecoy() const;
+    FVector GetDecoyLocation() const { return DecoyLocation; }
+    float GetBlastFade() const;
+    FVector GetBlastEnd() const { return BlastEnd; }
+    bool IsTwinBlast() const { return bTwinBlast; }
+    int32 GetUppercutCharges() const;
+    FString GetCastTotal(EHeroAbility Ability, int32 Rank) const;
     void LoadHeroAssets();
     const TArray<FVector>& GetArrowEnds() const { return ArrowEnds; }
     FVector GetArrowOrigin() const { return ArrowOrigin; }
@@ -218,7 +242,7 @@ public:
     UTexture2D* GetTalentIcon(int32 Index) const;
     float GetMaxEnergy() const;
     float GetMaxHealth() const;
-    float GetShieldCapacity() const { return 0.3f * GetMaxHealth(); }
+
 
 private:
     void ApplyHeroModel();
@@ -243,6 +267,7 @@ private:
     float ArcherActionEnd = 0;
     float LandingTime = 0.f;
     FVector MeshOffset = FVector::ZeroVector;
+    FVector OriginalMeshScale = FVector::OneVector;
     float ArrowTime = 0.f;
     FVector ArrowOrigin = FVector::ZeroVector;
     TArray<FVector> ArrowEnds;
@@ -250,6 +275,12 @@ private:
     TObjectPtr<USkeletalMesh> RoachMesh;
     UPROPERTY()
     TObjectPtr<USkeletalMesh> HyperMesh;
+    UPROPERTY()
+    TObjectPtr<USkeletalMesh> RoseMesh;
+    UPROPERTY()
+    TObjectPtr<UAnimSequence> RoseIdle;
+    UPROPERTY()
+    TSubclassOf<UAnimInstance> OriginalAnimClass;
     UPROPERTY()
     TArray<TObjectPtr<UTexture2D>> HyperPowerIcons;
     UPROPERTY()
@@ -268,6 +299,64 @@ private:
     void ResetPowers();
     void ApplyShield(float Capacity, float Duration);
     void TickStorm();
+    void RestoreLoadout();
+    void FillHeroSlots(TArray<FHeroSlot>& Bar);
+    bool CastHeroPower(EHeroAbility Ability, AActor* Enemy);
+    void UpdateHeroPowers(float DeltaTime);
+    void ResetHeroPowers();
+    void FireRoseBasic();
+    void FireHeroShot(EHeroAbility Ability, AActor* Enemy, float Charge = 0.f);
+    void ReleaseDeadeye();
+    void TickHeroStorm();
+    void PulseRose(bool bFinal);
+    void HealRose(float Amount, bool bOverflow);
+    void ShowBlast(FVector End, bool bTwin);
+    void StartOverclock();
+    void HandleDodge(AActor* Attacker);
+    void HandleCounterforce();
+    bool HasNova(AActor* Enemy) const;
+    float GetAttackRange() const;
+    float GetHeroModifier(EHeroAbility Ability, AActor* Enemy) const;
+    bool bMobileAim = false;
+    EHeroAbility HeldPower = EHeroAbility::Empty;
+    bool bTwinBlast = false;
+    bool bFollowThrough = false;
+    bool bDodgeRefund = false;
+    bool bForcedBrutal = false;
+    bool bRedlineShot = false;
+    bool bFullCharge = false;
+    bool bOverflowShield = false;
+    float BlastEndTime = 0.f;
+    FVector BlastEnd = FVector::ZeroVector;
+    float OverclockEnd = 0.f;
+    float RedlineEnd = 0.f;
+    FVector LastArrowPosition = FVector::ZeroVector;
+    float DodgeEnd = 0.f;
+    float CounterReady = 0.f;
+    float GuardEnd = 0.f;
+    float MedkitGuardEnd = 0.f;
+    float FeedbackEnd = 0.f;
+    float SupernovaReady = 0.f;
+    float UppercutRecharge = 0.f;
+    float UltimateBlast = 0.f;
+    float DecoyEnd = 0.f;
+    FVector DecoyLocation = FVector::ZeroVector;
+    float BeamTick = 0.f;
+    int32 SignatureHeals = 0;
+    float RegenTick = 0.f;
+    int32 RegenTicks = 0;
+    struct FTimedHit
+    {
+        EHeroAbility Ability;
+        TWeakObjectPtr<AActor> Enemy;
+        FVector Center;
+        float Next, Interval;
+        int32 Remaining;
+    };
+    TArray<FTimedHit> TimedHits;
+    void QueueHits(EHeroAbility Ability, AActor* Enemy, FVector Center, int32 Hits, float Interval);
+    void TickTimedHits();
+    void RunKitChecks();
     void FinishUltimate();
     float DamageModifier(EHeroAbility Ability, AActor* Enemy) const;
     float RankScale(int32 Rank) const;
@@ -286,7 +375,15 @@ private:
     bool bChasing = false;
     bool ApproachTarget(AActor* Enemy, float Range);
     void StopPowerChase();
-    static bool IsTargetedPower(EHeroAbility Ability);
+    bool IsTargetedPower(EHeroAbility Ability) const;
+    int32 UppercutSpent = 0;
+    float FlightHeight = 0.f;
+    float LastPulse = 0.f;
+    float MoveEnd = 0.f;
+    FVector MoveDestination = FVector::ZeroVector;
+    TWeakObjectPtr<AActor> MoveVictim;
+    EHeroAbility MovePower = EHeroAbility::Empty;
+    void TickHeroMove(float DeltaTime);
     float PowerRange(EHeroAbility Ability) const;
     float StormStart = -1.f;
     int32 StormTicks = 0;

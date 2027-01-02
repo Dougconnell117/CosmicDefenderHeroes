@@ -64,6 +64,8 @@ struct FHeroGear
     FLinearColor GetColor() const;
 };
 
+enum class EHeroId : uint8 { Roach, Hyper, Rose };
+
 struct FHeroBuild
 {
     int32 Level = 1;
@@ -92,9 +94,13 @@ public:
     enum class EQuest { Available, Accepted, Ready, Complete };
     EQuest TrainingQuest = EQuest::Available;
     int32 HeroLevel = 1;
-    bool IsHyper() const { return bHyper; }
-    FName HeroName() const { return bHyper ? TEXT("Hyper") : TEXT("Roach"); }
-    void SwitchHero();
+    bool bLivingFortress = false;
+    bool IsTank() const { return IsRose() && HeroLevel >= 4 && bLivingFortress; }
+    bool IsHyper() const { return ActiveHero == EHeroId::Hyper; }
+    bool IsRose() const { return ActiveHero == EHeroId::Rose; }
+    EHeroId GetHero() const { return ActiveHero; }
+    FName HeroName() const { return IsRose() ? TEXT("Rose") : IsHyper() ? TEXT("Hyper") : TEXT("Roach"); }
+    void SwitchHero(EHeroId Hero);
     bool IsLevelTest() const { return bLevelTest; }
     void StartLevelTest(int32 NewLevel);
     TArray<uint8> Loadout;
@@ -194,8 +200,9 @@ private:
     TArray<TObjectPtr<UTexture2D>> Icons;
     UPROPERTY()
     TArray<TObjectPtr<UTexture2D>> HyperIcons;
-    bool bHyper = false;
-    FHeroBuild OtherHero;
+    EHeroId ActiveHero = EHeroId::Roach;
+    FHeroBuild Builds[3];
+    void ApplyHeroAttributes();
     TArray<FHeroGear> Stock;
     int32 Blings = 0;
     int32 VendorReputation = 0;

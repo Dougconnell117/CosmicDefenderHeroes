@@ -4,6 +4,8 @@
 #include "LevelPortal.h"
 #include "EngineUtils.h"
 #include "Engine/Texture2D.h"
+#include "GameFramework/Character.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "UObject/StrongObjectPtr.h"
 
 
@@ -26,6 +28,9 @@ public:
         Controller = Args._Controller;
         HealthArt.Reset(LoadObject<UTexture2D>(nullptr,TEXT("/Game/UI/T_Health.T_Health")));
         QuiverArt.Reset(LoadObject<UTexture2D>(nullptr,TEXT("/Game/UI/T_Quiver.T_Quiver")));
+        RoseArt.Reset(LoadObject<UTexture2D>(nullptr,TEXT("/Game/UI/T_RosePower.T_RosePower")));
+        RoseBrush.SetResourceObject(RoseArt.Get());
+        RoseBrush.DrawAs = ESlateBrushDrawType::Image;
         HealthBrush.SetResourceObject(HealthArt.Get());
         QuiverBrush.SetResourceObject(QuiverArt.Get());
         HealthBrush.DrawAs = QuiverBrush.DrawAs = ESlateBrushDrawType::Image;
@@ -115,7 +120,7 @@ public:
             Label(X + 5, 61, *Key);
             const FSlateBrush* Icon = Icons.Find(Combat.GetSlotIcon(Slot));
             if (!Icon && Slot.Ability != EHeroAbility::Empty)
-                Label(X + 4, 26, *FString(UHeroCombat::Power(Slot.Ability).Name).Left(7));
+                Label(X + 4, 26, *FString(Combat.HeroPower(Slot.Ability).Name).Left(7));
             const float Seconds = Combat.GetCooldownSeconds(Slot.Ability);
             const bool bDim = Seconds > 0.f || !Combat.HasResources(Slot.Ability);
             if (Icon) FSlateDrawElement::MakeBox(Out, Layer + 1, Rect(X + 6, 19, 42, 42), Icon,
@@ -124,10 +129,12 @@ public:
             if (Slot.Ability == EHeroAbility::Relentless && Combat.GetRelentlessRemaining() > 0.f)
                 Box(X + 5, 56, 44 * Combat.GetRelentlessRemaining() / UHeroCombat::RelentlessDuration,
                     4, FLinearColor(1.f, .76f, .12f));
-            if (Slot.Ability == EHeroAbility::DashPunch)
+            if (Combat.IsRoach() && Slot.Ability == EHeroAbility::DashPunch)
             {
                 Box(X + 5, 56, 44, 4, FLinearColor(1.f,.38f,.04f));
             }
+            if (Combat.IsRose() && Slot.Ability == EHeroAbility::Pursuit && Combat.HasChoice(4))
+                Label(X+37,61,*FString::FromInt(Combat.GetUppercutCharges()));
             if (Slot.Ability == EHeroAbility::Dash)
             {
                 const int32 MaxCharges = Combat.GetMaxDashCharges();
@@ -151,7 +158,7 @@ public:
             Label(632, 61, *Combat.GetBinding(UHeroCombat::Ultimate).GetDisplayName().ToString());
             DrawCountdown(637, Combat.GetCooldownSeconds(EHeroAbility::Ultimate), 12);
         }
-        if (Combat.IsUltimateActive())
+        if (Combat.IsUltimateActive() && Combat.IsRoach())
             Label(260,-36,*FString::Printf(TEXT("AFTER THE END    Stored damage %d"),FMath::RoundToInt(Combat.GetStoredDamage())));
         const float Level = FMath::Clamp(Combat.GetLevelProgress(), 0.f, 1.f);
         const float Tenth = Level >= 1.f ? 1.f : FMath::Frac(Level * 10.f);
@@ -173,7 +180,8 @@ public:
         const auto DrawRing = [&](float X, float Value, float Maximum, FLinearColor Color, bool bFlash)
         {
             const bool bQuiver = Combat.IsHyper() && X == 640.f;
-            const FSlateBrush* Art = X == 0.f ? &HealthBrush : bQuiver ? &QuiverBrush : nullptr;
+            const bool bRose = Combat.IsRose() && X == 640.f;
+            const FSlateBrush* Art = X == 0.f ? &HealthBrush : bQuiver ? &QuiverBrush : bRose ? &RoseBrush : nullptr;
             const bool bTextured = Art && Art->GetResourceObject();
             const auto Number = [&](float Amount, float Y, float Size, FLinearColor Tint)
             {
@@ -201,8 +209,8 @@ public:
             if (bTextured)
             {
                 // Sample the circular artwork inside each PNG's transparent margins.
-                const FVector2f Center = bQuiver ? FVector2f(1024,1046) : FVector2f(1054,1005);
-                const float Radius = bQuiver ? 812.f : 686.f;
+                const FVector2f Center = bQuiver || bRose ? FVector2f(1024,1046) : FVector2f(1054,1005);
+                const float Radius = bQuiver || bRose ? 812.f : 686.f;
                 const int32 Segments = bQuiver ? 24 : 120;
                 TArray<FSlateVertex> Vertices;
                 TArray<SlateIndex> Indices;
@@ -220,10 +228,10 @@ public:
                     const float Start = (Index - (bQuiver ? .5f : 0.f)) * 2.f * PI / Segments;
                     const float End = Start + 2.f * PI / Segments;
                     const SlateIndex Base = Vertices.Num();
-                    Vertex(Start, 21.5f, Tint);
+                    Vertex(Start, bRose ? 0.f : 21.5f, Tint);
                     Vertex(Start, 60.f, Tint);
                     Vertex(End, 60.f, Tint);
-                    Vertex(End, 21.5f, Tint);
+                    Vertex(End, bRose ? 0.f : 21.5f, Tint);
                     Indices.Append({Base, SlateIndex(Base+1), SlateIndex(Base+2), Base, SlateIndex(Base+2), SlateIndex(Base+3)});
                 }
                 FSlateDrawElement::MakeCustomVerts(Out, Layer+1,
@@ -253,10 +261,10 @@ public:
             Box(140, -18, 476, 11, Panel);
             Box(141, -17, 474 * Shield / Combat.GetShieldCapacity(), 9, FLinearColor(0.65f, 0.31f, 0.055f));
         }
-        if (Combat.IsStormActive())
+        if (Combat.IsOrbiting())
         {
             const float Time = Combat.GetStormElapsed();
-            const float Fade = FMath::Min(1.f, (3.5f - Time) * 8.f);
+            const float Fade = FMath::Min(1.f, (Combat.GetStormDuration() - Time) * 8.f);
             const FVector Center = Combat.GetStormCenter();
             for (int32 Trail = 0; Trail < 9; ++Trail)
             {
@@ -286,6 +294,57 @@ public:
                 Stroke(13.f, FLinearColor(1.f, .38f, .01f, .48f));
                 Stroke(5.f, FLinearColor(1.f, .74f, .08f, .9f));
                 Stroke(2.f, FLinearColor(1.f, .98f, .68f, .95f));
+            }
+        }
+        if (Combat.IsRose() && (Combat.IsStormActive() || Combat.IsUltimateActive() || Combat.GetBlastFade() > 0.f))
+        {
+            const bool bUltimate = Combat.IsUltimateActive();
+            const float Now = Controller->GetWorld()->TimeSeconds;
+            const auto Project = [&](FVector Position)
+            {
+                FVector2D Screen;
+                Controller->ProjectWorldLocationToScreen(Position,Screen);
+                return FVector2f(Geometry.AbsoluteToLocal(Geometry.LocalToAbsolute(FVector2D::ZeroVector) + Screen));
+            };
+            const FVector Center = Controller->GetCharacter()->GetMesh()->GetComponentLocation() + FVector(0,0,100);
+            const auto DrawGlow = [&](const TArray<FVector2f>& Points,float Alpha)
+            {
+                FSlateDrawElement::MakeLines(Out,Layer,Geometry.ToPaintGeometry(),Points,ESlateDrawEffect::None,
+                    FLinearColor(.4f,.02f,1.f,.35f*Alpha),true,22.f*Scale);
+                FSlateDrawElement::MakeLines(Out,Layer,Geometry.ToPaintGeometry(),Points,ESlateDrawEffect::None,
+                    FLinearColor(bUltimate ? 1.f : .52f,.06f,1.f,.85f*Alpha),true,6.f*Scale);
+                FSlateDrawElement::MakeLines(Out,Layer,Geometry.ToPaintGeometry(),Points,ESlateDrawEffect::None,
+                    FLinearColor(1.f,.55f,.95f,Alpha),true,2.f*Scale);
+            };
+            if (Combat.IsStormActive() || bUltimate)
+            {
+                for (int32 i=0; i<(bUltimate ? 8 : 4); ++i)
+                {
+                    TArray<FVector2f> Points;
+                    for (int32 j=0; j<=48; ++j)
+                    {
+                        const float Angle = j*PI/24 + Now*2.f + i;
+                        const float Radius = 65.f + 12.f*i + 14.f*FMath::Sin(Angle*5.f+Now*4.f);
+                        Points.Add(Project(Center + FVector(Radius*FMath::Cos(Angle),Radius*FMath::Sin(Angle),24.f*FMath::Sin(Angle*3.f))));
+                    }
+                    DrawGlow(Points,bUltimate ? .8f : .5f);
+                }
+            }
+            if (Combat.GetBlastFade() > 0.f)
+            {
+                const auto* Mesh = Controller->GetCharacter()->GetMesh();
+                for (const TCHAR* Hand : {TEXT("pasted__r_wrist"),TEXT("pasted__l_wrist")})
+                {
+                    const FVector Start = Mesh->DoesSocketExist(Hand) ? Mesh->GetSocketLocation(Hand) : Center;
+                    const FVector2f A = Project(Start), B = Project(Combat.GetBlastEnd());
+                    TArray<FVector2f> Points;
+                    for (int32 i=0; i<=20; ++i)
+                        Points.Add(A+(B-A)*(i/20.f)+FVector2f(0,5.f*FMath::Sin(i*2.f+Now*60.f)));
+                    DrawGlow(Points,Combat.GetBlastFade());
+                    FSlateDrawElement::MakeLines(Out,Layer+1,Geometry.ToPaintGeometry(),Points,ESlateDrawEffect::None,
+                        FLinearColor(.015f,.005f,.02f,Combat.GetBlastFade()),true,1.f*Scale);
+                    if (!Combat.IsTwinBlast()) break;
+                }
             }
         }
         if (Combat.IsHyper() && Combat.GetArrowFade() > 0.f)
@@ -424,8 +483,8 @@ public:
     }
 
 private:
-    TStrongObjectPtr<UTexture2D> HealthArt, QuiverArt;
-    FSlateBrush HealthBrush, QuiverBrush;
+    TStrongObjectPtr<UTexture2D> HealthArt, QuiverArt, RoseArt;
+    FSlateBrush HealthBrush, QuiverBrush, RoseBrush;
     TMap<UTexture2D*, FSlateBrush> Icons;
     TWeakObjectPtr<APortalPlayerController> Controller;
 };

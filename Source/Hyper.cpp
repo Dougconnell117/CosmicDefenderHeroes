@@ -18,10 +18,19 @@ bool UHeroCombat::IsHyper() const
     return Equipment && Equipment->IsHyper();
 }
 
+bool UHeroCombat::IsRose() const
+{
+    return Equipment && Equipment->IsRose();
+}
+
 void UHeroCombat::LoadHeroAssets()
 {
     static ConstructorHelpers::FObjectFinder<USkeletalMesh> Model(TEXT("/Game/Characters/Hyper/SKM_HyperManual"));
     HyperMesh = Model.Object;
+    static ConstructorHelpers::FObjectFinder<USkeletalMesh> Rose(TEXT("/Game/Characters/Rose/SKM_Rose"));
+    static ConstructorHelpers::FObjectFinder<UAnimSequence> Idle(TEXT("/Game/Characters/Rose/A_RoseIdle"));
+    RoseMesh = Rose.Object;
+    RoseIdle = Idle.Object;
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Arrow(TEXT("/Game/Characters/Hyper/SM_Arrow"));
     ArrowMesh = Arrow.Object;
     for (const TCHAR* Name : {TEXT("FixedStanding"),TEXT("MF_Unarmed_Jog_Fwd"),TEXT("ReadyOverdraw"),TEXT("ReadyOverdraw"),TEXT("BowCycle"),TEXT("Land"),TEXT("Sprint")})
@@ -40,15 +49,6 @@ void UHeroCombat::LoadHeroAssets()
     }
 }
 
-const FRoachPower& UHeroCombat::HeroPower(EHeroAbility Ability) const
-{
-    static const FRoachPower Shot{TEXT("Rapid Shot"),1,10,20,0,0,TEXT("Hold to fire four arrows per second. Each shot restores 5% of your reserves.")};
-    static const FRoachPower Volley{TEXT("Arrow Volley"),1,10,20,60,0,TEXT("Hold to fire six arrows in a cone. Move the cursor to steer your aim.")};
-    if (IsHyper() && Ability == EHeroAbility::Basic) return Shot;
-    if (IsHyper() && Ability == EHeroAbility::PowerPunch) return Volley;
-    return Power(Ability);
-}
-
 void UHeroCombat::ApplyHeroModel()
 {
     auto* Hero = Controller->GetCharacter();
@@ -57,7 +57,14 @@ void UHeroCombat::ApplyHeroModel()
     ArcherMontage = nullptr;
     ArcherMotion = INDEX_NONE;
     ArcherActionEnd = 0;
-    Mesh->SetSkeletalMeshAsset(IsHyper() ? HyperMesh.Get() : RoachMesh.Get());
+    Mesh->SetSkeletalMeshAsset(IsRose() ? RoseMesh.Get() : IsHyper() ? HyperMesh.Get() : RoachMesh.Get());
+    // Rose's source mesh is normalized to approximately one centimeter.
+    const double Height = IsRose() && RoseMesh ? 2.0 * RoseMesh->GetBounds().BoxExtent.Z : 0.0;
+    Mesh->SetRelativeScale3D(Height > SMALL_NUMBER ? FVector(178.0 / Height) : OriginalMeshScale);
+    Mesh->SetVisibility(true);
+    if (IsRose()) Mesh->PlayAnimation(RoseIdle, true);
+    else if (Mesh->GetAnimationMode() == EAnimationMode::AnimationSingleNode)
+        Mesh->SetAnimInstanceClass(OriginalAnimClass);
     for (auto& Part : Bow) Part->DestroyComponent();
     Bow.Reset();
     for (auto& Arrow : FlightArrows) Arrow->DestroyComponent();
@@ -134,7 +141,7 @@ void UHeroCombat::ApplyHeroModel()
     Handle->SetVisibility(false,true);
 }
 
-void UHeroCombat::SwitchHero()
+void UHeroCombat::SwitchHero(EHeroId Hero)
 {
     if (!CanEditPowers() || !HyperMesh) return;
     if (bInPractice) Swap(Slots,PracticeSlots);
@@ -147,13 +154,9 @@ void UHeroCombat::SwitchHero()
     ShieldPoints = ShieldExpires = 0;
     ArrowEnds.Reset();
     DamageNumbers.Reset();
-    Equipment->SwitchHero();
+    Equipment->SwitchHero(Hero);
     ReloadProgress();
-    Slots = GetDefault<UHeroCombat>()->Slots;
-    ApplyBindings(false);
-    if (Equipment->Loadout.Num() == Slots.Num())
-        for (int32 i = 0; i < Slots.Num(); ++i) Slots[i].Ability = EHeroAbility(Equipment->Loadout[i]);
-    else if (!IsHyper() && Level >= 2) UnlockShield();
+    RestoreLoadout();
     Health = GetMaxHealth();
     Energy = GetMaxEnergy();
     DashCharges = MaxDashCharges;
@@ -169,7 +172,7 @@ void UHeroCombat::UpdateLanding(float DeltaTime)
     LandingTime = FMath::Max(0.f,LandingTime-DeltaTime);
     auto* Mesh = Controller->GetCharacter()->GetMesh();
     const float Height = 650.f * FMath::Square(FMath::Max(0.f, LandingTime-.15f)/.5f);
-    const float Crouch = IsHyper() ? 0.f : 24.f * FMath::Sin(PI * FMath::Clamp(LandingTime/.15f,0.f,1.f));
+    const float Crouch = IsHyper() || IsRose() ? 0.f : 24.f * FMath::Sin(PI * FMath::Clamp(LandingTime/.15f,0.f,1.f));
     Mesh->SetRelativeLocation(MeshOffset + FVector(0,0,Height-Crouch));
 }
 
@@ -260,11 +263,11 @@ void UHeroCombat::FireArrows()
 {
     const bool bVolley = Swing == EHeroAbility::PowerPunch;
     Swing = EHeroAbility::Empty;
-    if (bVolley && Energy < 60.f) return;
+    if (bVolley && !HasResources(EHeroAbility::PowerPunch)) return;
     auto* Hero = Controller->GetCharacter();
     const FVector Origin = Hero->GetActorLocation();
     if (!bStationary && !Target.IsValid()) return;
-    const FVector Aim = (bStationary ? AimPoint : Target->GetActorLocation()) - Origin;
+    const FVector Aim = (bStationary || bMobileAim ? AimPoint : Target->GetActorLocation()) - Origin;
     const FVector Direction = Aim.GetSafeNormal2D();
     if (Direction.IsNearlyZero()) return;
     const float Now = GetWorld()->TimeSeconds;
@@ -284,11 +287,15 @@ void UHeroCombat::FireArrows()
     FCollisionQueryParams Query;
     Query.AddIgnoredActor(Hero);
     const auto Enemies = NearbyEnemies(Origin,DashDistance);
-    if (bVolley) Energy -= 60.f;
+    bRedlineShot = Now < RedlineEnd && FVector::Dist2D(Origin,LastArrowPosition) >= (HasChoice(10) ? 200.f : 300.f);
+    LastArrowPosition = Origin;
+    if (bVolley) Energy -= GetPowerCost(EHeroAbility::PowerPunch);
     else Energy = FMath::Min(GetMaxEnergy(),Energy + GetMaxEnergy() * .05f);
+    TMap<AActor*,int32> Hits;
+    const float Spread = HasChoice(0) ? 5.f : 10.f;
     for (int32 i = 0; i < (bVolley ? 6 : 1); ++i)
     {
-        const FVector Ray = Direction.RotateAngleAxis(bVolley ? -25.f + i*10.f : 0.f,FVector::UpVector);
+        const FVector Ray = Direction.RotateAngleAxis(bVolley ? (i - 2.5f)*Spread : 0.f,FVector::UpVector);
         AActor* Victim = nullptr;
         float Distance = DashDistance;
         for (auto* Enemy : Enemies)
@@ -296,7 +303,7 @@ void UHeroCombat::FireArrows()
             const FVector Offset = Enemy->GetActorLocation()-Origin;
             const float Along = FVector::DotProduct(Offset,Ray);
             if (Along <= 0 || Along > Distance || (Offset-Ray*Along).Size2D() > 65.f) continue;
-            if (!bVolley && !bStationary && Enemy != Target.Get()) continue;
+            if (!bVolley && !bStationary && !bMobileAim && Enemy != Target.Get()) continue;
             Victim = Enemy;
             Distance = Along;
         }
@@ -308,12 +315,15 @@ void UHeroCombat::FireArrows()
             Victim = nullptr;
         }
         ArrowEnds.Add(End);
-        if (Victim && HitEnemy(Victim,FMath::FRandRange(10.f,20.f),bVolley ? EHeroAbility::PowerPunch : EHeroAbility::Basic))
+        if (Victim && Hits.FindOrAdd(Victim)++ < 3 && HitEnemy(Victim,FMath::FRandRange(10.f,20.f),bVolley ? EHeroAbility::PowerPunch : EHeroAbility::Basic))
         {
+            if (bRedlineShot) Energy = FMath::Min(GetMaxEnergy(),Energy+.05f*GetMaxEnergy());
+            bRedlineShot = false;
             const auto& Stats = Equipment->GetTotal();
             Health = FMath::Min(GetMaxHealth(),Health+Stats[EHeroStat::HealthOnHit]);
             Energy = FMath::Min(GetMaxEnergy(),Energy+Stats[EHeroStat::EnergyOnHit]-Equipment->GetBase()[EHeroStat::EnergyOnHit]);
         }
     }
+    bRedlineShot = false;
     UpdateArrows();
 }

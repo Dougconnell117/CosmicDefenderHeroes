@@ -34,6 +34,48 @@ namespace
         P::Pursuit,P::Slam,P::DashPunch, P::Storm,P::Heavy,P::PowerPunch,
         P::Storm,P::Storm,P::Storm
     };
+    constexpr P HyperLinks[] = {P::PowerPunch,P::DashPunch,P::Pursuit,P::Shield,P::Frenzy,P::Heavy,P::Relentless,P::Challenge,P::Rebound,P::Heavy,P::Payback,P::Slam,P::Storm,P::Storm,P::Storm};
+    constexpr P RoseLinks[] = {P::Basic,P::Shield,P::Storm,P::Rebound,P::Pursuit,P::Empty,P::Relentless,P::Heavy,P::Challenge,P::EnergyRecovery,P::Shield,P::Payback,P::Storm,P::Storm,P::Storm};
+
+    FNode HeroNode(FNode Node, const UHeroCombat& Combat)
+    {
+        if (Combat.IsRoach()) return Node;
+        const P Ability = Node.Ability;
+        if (Combat.IsHyper())
+        {
+            if (Ability == P::Shield) Node = {Ability,24,210,TEXT("PS")};
+            if (Ability == P::EnergyRecovery) Node = {Ability,188,210,TEXT("PA")};
+            if (Ability == P::Heavy) Node = {Ability,106,270,TEXT("RC")};
+            if (Ability == P::Pursuit) Node = {Ability,306,90,TEXT("SL")};
+            if (Ability == P::Frenzy) Node = {Ability,470,90,TEXT("NR")};
+            if (Ability == P::DashPunch) Node = {Ability,388,150,TEXT("OC")};
+            if (Ability == P::Relentless) Node.Mark = TEXT("DE");
+            if (Ability == P::Rebound) Node.Mark = TEXT("AR");
+            if (Ability == P::Challenge) Node.Mark = TEXT("AI");
+            if (Ability == P::Slam) Node.Mark = TEXT("SS");
+            if (Ability == P::Payback) Node.Mark = TEXT("RL");
+            if (Ability == P::Storm) Node.Mark = TEXT("AS");
+        }
+        else
+        {
+            if (Ability == P::PowerPunch) Node = {Ability,306,90,TEXT("SF")};
+            if (Ability == P::Shield) Node = {Ability,470,90,TEXT("HI")};
+            if (Ability == P::Pursuit) Node = {Ability,388,150,TEXT("FU")};
+            if (Ability == P::Frenzy) Node = {Ability,188,90,TEXT("TN")};
+            if (Ability == P::DashPunch) Node = {Ability,24,210,TEXT("GW")};
+            if (Ability == P::EnergyRecovery) Node = {Ability,188,210,TEXT("IL")};
+            if (Ability == P::Heavy) Node = {Ability,306,210,TEXT("MD")};
+            if (Ability == P::Challenge) Node = {Ability,470,210,TEXT("SG")};
+            if (Ability == P::Slam) Node = {Ability,388,270,TEXT("IG")};
+            if (Ability == P::Rebound) Node.Mark = TEXT("RB");
+            if (Ability == P::Relentless) Node.Mark = TEXT("EH");
+            if (Ability == P::Payback) Node.Mark = TEXT("CF");
+            if (Ability == P::Storm) Node.Mark = TEXT("VA");
+            if (Ability == P::Basic) Node.Mark = TEXT("CB");
+        }
+        return Node;
+    }
+
     constexpr int32 Width = 850;
     constexpr int32 Height = 526;
     const FLinearColor Gold(1,.48f,.08f), Blue(.15f,.65f,1), Gray(.45f,.53f,.62f);
@@ -116,7 +158,12 @@ public:
         auto* Combat = Controller->GetCombat();
         if (!Combat->CanEditPowers()) return FReply::Handled();
         const auto Point = Location(Geometry,Event);
-        for (int32 Index = 0; Index < 15 && !Combat->IsHyper(); ++Index)
+        if (Combat->IsRose() && FSlateRect(584,85,837,123).ContainsPoint(Point))
+        {
+            Combat->SetRoseStance(Point.X >= 710);
+            return FReply::Handled();
+        }
+        for (int32 Index = 0; Index < 15; ++Index)
         {
             if (TalentRect(Index).ContainsPoint(Point))
             {
@@ -124,7 +171,7 @@ public:
                 return FReply::Handled();
             }
         }
-        if (!Combat->IsHyper() && FSlateRect(584,465,837,513).ContainsPoint(Point))
+        if (FSlateRect(584,465,837,513).ContainsPoint(Point))
         {
             Combat->UpgradeUltimate();
             return FReply::Handled();
@@ -132,10 +179,13 @@ public:
         Cursor = Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition());
         SourceSlot = SlotAt(Geometry, Cursor);
         if (Combat->GetSlots().IsValidIndex(SourceSlot)) Drag = Combat->GetSlots()[SourceSlot].Ability;
-        for (const auto& Node : Nodes)
+        for (const auto& Entry : Nodes)
+        {
+            const auto Node = HeroNode(Entry,*Combat);
             if (NodeRect(Node).ContainsPoint(Point) && Combat->IsUnlocked(Node.Ability) &&
                 Node.Ability != P::Run && Node.Ability != P::Ultimate)
                 Drag = Node.Ability;
+        }
         if (Drag == P::Empty) return FReply::Handled();
         Start = Cursor;
         return FReply::Handled().CaptureMouse(AsShared());
@@ -188,35 +238,21 @@ public:
         };
         Box(0,0,Width,Height,FLinearColor(.012f,.019f,.03f,.98f));
         Box(0,0,Width,4,Gold);
-        Label(16,10,FString::Printf(TEXT("%s    /    POWERS     LV. %d"), Combat->IsHyper() ? TEXT("HYPER") : TEXT("ROACH"), Combat->GetLevel()),Gold,16);
-        if (Combat->IsHyper())
-        {
-            int32 Row = 0;
-            for (P Ability : {P::Basic,P::PowerPunch,P::Dash})
-            {
-                const auto& Data = Combat->HeroPower(Ability);
-                const int32 Y = 85 + Row++ * 115;
-                if (const auto* Icon = Icons.Find(Ability))
-                    FSlateDrawElement::MakeBox(Out,Layer+2,Rect(24,Y,70,70),Icon);
-                Label(115,Y,Data.Name,Gold,16);
-                Label(115,Y+26,Data.Description,Blue,12);
-                if (Ability != P::Dash)
-                    Label(115,Y+48,FString::Printf(TEXT("%s per arrow   •   10 m   •   %s"),*Combat->DamageRange(Ability,1),
-                        Ability == P::Basic ? TEXT("+5% per shot") : TEXT("60 arrows")),FLinearColor::White,12);
-            }
-            return Layer + 3;
-        }
+        Label(16,10,FString::Printf(TEXT("%s    /    POWERS     LV. %d"), Combat->IsRose() ? TEXT("ROSE") : Combat->IsHyper() ? TEXT("HYPER") : TEXT("ROACH"), Combat->GetLevel()),Gold,16);
+        const bool bRose = Combat->IsRose();
+        const bool bHyper = Combat->IsHyper();
         Label(700,12,Combat->CanEditPowers() ? Combat->GetBinding(UHeroCombat::PowersMenu).GetDisplayName().ToString() + TEXT("   CLOSE") : TEXT("COMBAT LOCK"),Gray,12);
         for (int32 Column = 0; Column < 3; ++Column)
         {
             Box(12 + Column*282,44,264,408,FLinearColor(.023f,.04f,.06f));
-            Label(24 + Column*282,54,Column == 0 ? TEXT("SCURRY") : Column == 1 ? TEXT("CARAPACE") : TEXT("TALENTS & TRAITS"),Column == 1 ? Gold : Blue,14);
+            Label(24 + Column*282,54,Column == 0 ? (bHyper ? TEXT("ARROWS") : bRose ? TEXT("COSMIC") : TEXT("SCURRY")) : Column == 1 ? (bHyper ? TEXT("SPEED") : bRose ? TEXT("IMPACT") : TEXT("CARAPACE")) : TEXT("TALENTS & TRAITS"),Column == 1 ? Gold : Blue,14);
         }
         P Hover = P::Empty;
         int32 HoverTalent = INDEX_NONE;
-        for (const auto& Node : Nodes)
+        for (const auto& Entry : Nodes)
         {
-            const auto& Data = Combat->Power(Node.Ability);
+            const auto Node = HeroNode(Entry,*Combat);
+            const auto& Data = Combat->HeroPower(Node.Ability);
             const bool bReady = Combat->IsUnlocked(Node.Ability);
             const bool bHover = NodeRect(Node).ContainsPoint(Point);
             if (bHover) Hover = Node.Ability;
@@ -227,7 +263,7 @@ public:
             if (const auto* Icon = Icons.Find(Node.Ability))
                 FSlateDrawElement::MakeBox(Out,Layer+2,Rect(Node.X+4,Node.Y+5,37,37),Icon,
                     ESlateDrawEffect::None,bReady ? FLinearColor::White : Gray);
-            else Label(Node.X+7,Node.Y+12,Node.Mark,bReady ? Gold : Gray,13);
+            else if (Node.Y != 465) Label(Node.X+7,Node.Y+12,Node.Mark,bReady ? Gold : Gray,13);
             if (Node.Y == 465) Label(Node.X+42,Node.Y+12,Data.Name,bReady ? Gold : Gray,13);
             FString Key = FString::Printf(TEXT("%d"),Data.Level);
             if (bReady && Node.Ability == P::Run) Key = Combat->GetBinding(UHeroCombat::Travel).GetDisplayName().ToString();
@@ -238,12 +274,22 @@ public:
                         Slot.Key == EKeys::RightMouseButton ? TEXT("RMB") : Slot.Key.GetDisplayName().ToString();
             Label(Node.X+W-26,Node.Y+16,Key,bReady ? FLinearColor::White : Gray,10);
         }
-        Label(584,93,TEXT("SCURRY       CARAPACE       HYBRID"),Gray,10);
+        if (bRose)
+        {
+            Box(584,85,124,38,Gear->IsTank() ? Gray : Gold);
+            Box(712,85,125,38,Gear->IsTank() ? Gold : Gray);
+            Label(589,90,TEXT("Heavy Hitter"),FLinearColor::Black,10);
+            Label(717,90,TEXT("Living Fortress"),FLinearColor::Black,10);
+            Label(589,105,TEXT("Lv 4 • Melee +10%"),FLinearColor::Black,9);
+            Label(717,105,TEXT("Lv 4 • HP +10% DR +5%"),FLinearColor::Black,9);
+        }
+        else if (bHyper) Label(584,93,TEXT("ARROWS        SPEED        HYBRID"),Gray,10);
+        else Label(584,93,TEXT("SCURRY       CARAPACE       HYBRID"),Gray,10);
         for (int32 Index = 0; Index < 15; ++Index)
         {
             const auto Bounds = TalentRect(Index);
             const bool bReady = Combat->GetLevel() >= Combat->TalentLevel(Index/3);
-            const bool bSelected = Combat->HasTalent(T(Index));
+            const bool bSelected = Combat->HasChoice(Index);
             if (Bounds.ContainsPoint(Point)) HoverTalent = Index;
             Box(Bounds.Left,Bounds.Top,80,54,bSelected ? Gold : bReady ? Blue : Gray);
             Box(Bounds.Left+2,Bounds.Top+2,76,50,FLinearColor(.04f,.06f,.085f));
@@ -253,7 +299,7 @@ public:
                     ESlateDrawEffect::None,bReady ? FLinearColor::White : FLinearColor(.32f,.32f,.32f));
                 continue;
             }
-            const FString Name = Combat->Talent(T(Index)).Name;
+            const FString Name = Combat->HeroTalent(Index).Name;
             FString First, Last;
             if (!Name.Split(TEXT(" "),&First,&Last)) First = Name;
             Label(Bounds.Left+5,Bounds.Top+5,First,bReady ? FLinearColor::White : Gray,9);
@@ -266,12 +312,13 @@ public:
         if (Drag != P::Empty)
         {
             const auto Local = (Cursor - Origin) / Scale;
-            Label(Local.X,Local.Y,Combat->Power(Drag).Name,Gold,14);
+            Label(Local.X,Local.Y,Combat->HeroPower(Drag).Name,Gold,14);
         }
         else if (Hover != P::Empty || HoverTalent != INDEX_NONE)
         {
-            const P Ability = HoverTalent == INDEX_NONE ? Hover : TalentPowers[HoverTalent];
-            const auto& Data = Combat->Power(Ability);
+            const auto* Links = bHyper ? HyperLinks : bRose ? RoseLinks : TalentPowers;
+            const P Ability = HoverTalent == INDEX_NONE ? Hover : Links[HoverTalent];
+            const auto& Data = Combat->HeroPower(Ability);
             const bool bRanked = Ability == P::Storm || Ability == P::Ultimate;
             const int32 Rank = Gear->UltimateRank;
             const float X = Point.X < 425 ? 450.f : 12.f;
@@ -305,25 +352,33 @@ public:
             Box(X+2,17,384,486,FLinearColor(.009f,.015f,.025f,.99f));
             if (HoverTalent != INDEX_NONE)
             {
-                Line(Combat->Talent(T(HoverTalent)).Name,Gold,16);
-                Paragraph(Combat->Talent(T(HoverTalent)).Description);
+                Line(Combat->HeroTalent(HoverTalent).Name,Gold,16);
+                Paragraph(Combat->HeroTalent(HoverTalent).Description);
                 Line(FString::Printf(TEXT("Talent   •   Level %d"),Combat->TalentLevel(HoverTalent/3)),Blue,11);
                 Y += 8;
             }
+            if (Ability == P::Empty) return Layer + 3;
             Line(Data.Name,Blue,16);
             Paragraph(Data.Description);
             Y += 7;
             if (Data.Maximum > 0)
             {
                 Line(FString::Printf(TEXT("Equipped damage per hit    %s"),*Combat->DamageRange(Ability,Rank)),Gold,13);
+                if (!Combat->IsRoach())
+                    Line(FString::Printf(TEXT("Equipped total per target    %s"),*Combat->GetCastTotal(Ability,Rank)),Blue,12);
+                if (bRose && Ability == P::Storm)
+                    Line(FString::Printf(TEXT("Healing    %.0f / sec for 6 s"),Combat->GetSignatureHealing(Rank)),Gold,12);
                 const float RankFactor = bRanked ? FMath::Pow(1.15f,float(Rank-1)) : 1.f;
                 Line(FString::Printf(TEXT("Base damage    %.0f–%.0f"),Data.Minimum * RankFactor,Data.Maximum * RankFactor),Gray,11);
-                if (Ability == P::Storm)
+                if (Combat->IsRoach() && Ability == P::Storm)
                     Line(TEXT("11 hits maximum   •   1 center hit"),Gray,11);
-                if (Ability == P::Ultimate)
+                if (Combat->IsRoach() && Ability == P::Ultimate)
                     Line(FString::Printf(TEXT("Stored damage    %.0f"),Combat->GetStoredDamage()),Gray,11);
             }
-            const FString Energy = Combat->GetRelentlessRemaining() > 0.f && Data.Energy > 0.f ? TEXT("0 (Relentless)") :
+            const FString Energy = !Combat->IsRoach() ?
+                (Ability == P::Basic ? TEXT("+5%") : bRose && Ability == P::PowerPunch ? TEXT("+8%") :
+                (bRose && Ability == P::EnergyRecovery) || (bHyper && Ability == P::Frenzy) ? TEXT("+40%") :
+                bRose && Ability == P::Rebound ? TEXT("60 / sec") : FString::FromInt(FMath::RoundToInt(Combat->GetPowerCost(Ability)))) : Combat->GetRelentlessRemaining() > 0.f && Data.Energy > 0.f ? TEXT("0 (Relentless)") :
                 Ability == P::Basic ? TEXT("+22 per hit") : Ability == P::Pursuit ?
                 (Combat->HasTalent(T::SecondWind) ? TEXT("+55 on hit") : TEXT("+25 on hit")) :
                 Ability == P::EnergyRecovery ? TEXT("+150") : Ability == P::Frenzy ? TEXT("60 / sec") :
@@ -339,12 +394,12 @@ public:
                     Line(FString::Printf(TEXT("Next ultimate    %s"),*Combat->DamageRange(P::Ultimate,Rank+1)),Blue,11);
                     Line(FString::Printf(TEXT("Next storm    %s per hit"),*Combat->DamageRange(P::Storm,Rank+1)),Blue,11);
                 }
-                if (Combat->HasTalent(T::Aftershock) || HoverTalent == int32(T::Aftershock))
+                if (Combat->IsRoach() && (Combat->HasTalent(T::Aftershock) || HoverTalent == int32(T::Aftershock)))
                     Line(FString::Printf(TEXT("Aftershock    %s"),*Combat->DamageRange(P::Storm,Rank,true)),Gold,11);
             }
             for (int32 Index = 0; Index < 15; ++Index)
-                if (Combat->HasTalent(T(Index)) && TalentPowers[Index] == Ability)
-                    Line(FString::Printf(TEXT("Active    %s"),Combat->Talent(T(Index)).Name),Gold,11);
+                if (Combat->HasChoice(Index) && Links[Index] == Ability)
+                    Line(FString::Printf(TEXT("Active    %s"),Combat->HeroTalent(Index).Name),Gold,11);
             Line(FString::Printf(TEXT("Unlocks at level %d"),Data.Level),Gold,12);
         }
         return Layer + 3;

@@ -70,8 +70,13 @@ int32 UHeroCombat::TalentLevel(int32 Tier)
 
 bool UHeroCombat::HasTalent(ERoachTalent Choice) const
 {
-    const int32 Tier = int32(Choice) / 3;
-    return Level >= TalentLevel(Tier) && Equipment->TalentChoices[Tier] == int32(Choice) % 3 + 1;
+    return IsRoach() && HasChoice(int32(Choice));
+}
+
+bool UHeroCombat::HasChoice(int32 Index) const
+{
+    const int32 Tier = Index / 3;
+    return Level >= TalentLevel(Tier) && Equipment->TalentChoices[Tier] == Index % 3 + 1;
 }
 
 void UHeroCombat::SelectTalent(ERoachTalent Choice)
@@ -84,7 +89,7 @@ void UHeroCombat::SelectTalent(ERoachTalent Choice)
 
 bool UHeroCombat::IsUnlocked(EHeroAbility Ability) const
 {
-    if (IsHyper()) return Ability == PowerId::Basic || Ability == PowerId::PowerPunch || Ability == PowerId::Dash;
+    if (!IsRoach()) return Ability != PowerId::Empty && (bInPractice || Level >= HeroPower(Ability).Level);
     return Ability != PowerId::Empty && (bInPractice || Level >= Power(Ability).Level ||
         (bCombatPreview && (Ability == PowerId::DashPunch || Ability == PowerId::EnergyRecovery)));
 }
@@ -120,10 +125,11 @@ float UHeroCombat::GetRelentlessRemaining() const
 float UHeroCombat::GetAttackSpeed() const
 {
     float Speed = Equipment->GetTotal()[EHeroStat::AttackSpeed];
-    if (IsHyper()) return 4.f * Speed / Equipment->GetBase()[EHeroStat::AttackSpeed];
+    if (IsHyper()) return 4.f * Speed / Equipment->GetBase()[EHeroStat::AttackSpeed] * (GetWorld()->TimeSeconds < OverclockEnd || IsUltimateActive() ? 1.5f : 1.f);
+    if (IsRose()) return Speed * (GetWorld()->TimeSeconds < FeedbackEnd ? 1.15f : 1.f);
     if (bFrenzy) Speed *= 1.5f;
     if (GetRelentlessRemaining() > 0.f) Speed *= 1.15f;
-    return Speed * (IsUltimateActive() ? 1.1f : 1.f);
+    return Speed * (IsRoach() && IsUltimateActive() ? 1.1f : 1.f);
 }
 
 float UHeroCombat::GetMovementSpeed() const
@@ -131,9 +137,9 @@ float UHeroCombat::GetMovementSpeed() const
     float Speed = Equipment->GetTotal()[EHeroStat::MovementSpeed];
     const float Now = GetWorld()->TimeSeconds;
     if (bFrenzy) Speed += 150;
-    if (Now < ThrottleEnd) Speed += 150;
+    if (Now < ThrottleEnd || Now < OverclockEnd) Speed += 150;
     if (RunStart >= 0 && Now - RunStart >= .75f) Speed *= 2;
-    return Speed * (IsUltimateActive() ? 1.1f : 1.f);
+    return Speed * (IsRoach() && IsUltimateActive() ? 1.1f : 1.f);
 }
 
 float UHeroCombat::GetDefenseBonus() const
@@ -144,6 +150,7 @@ float UHeroCombat::GetDefenseBonus() const
 
 float UHeroCombat::DamageModifier(EHeroAbility Ability, AActor* Enemy) const
 {
+    if (!IsRoach()) return GetHeroModifier(Ability, Enemy);
     float Modifier = IsUltimateActive() ? 1.1f : 1.f;
     if (Ability == PowerId::PowerPunch)
         Modifier *= Swing == PowerId::PowerPunch ? PunchMultiplier : bCounterattack ? 1.5f : bMomentum ? 1.4f : 1.f;
@@ -192,14 +199,17 @@ bool UHeroCombat::RushTo(AActor* Enemy)
     return FVector::Dist2D(Hero->GetActorLocation(), Enemy->GetActorLocation()) <= AttackRange;
 }
 
-bool UHeroCombat::IsTargetedPower(EHeroAbility Ability)
+bool UHeroCombat::IsTargetedPower(EHeroAbility Ability) const
 {
+    if (IsHyper()) return Ability == PowerId::EnergyRecovery || Ability == PowerId::Heavy;
+    if (IsRose()) return Ability == PowerId::Shield || Ability == PowerId::Pursuit;
     return Ability == PowerId::Pursuit || Ability == PowerId::Frenzy || Ability == PowerId::Heavy
         || Ability == PowerId::Rebound || Ability == PowerId::Payback;
 }
 
 float UHeroCombat::PowerRange(EHeroAbility Ability) const
 {
+    if (IsHyper() || (IsRose() && Ability == PowerId::Pursuit)) return 1000.f;
     if (Ability == PowerId::Pursuit) return 1500.f;
     if (Ability == PowerId::Challenge) return 800.f;
     if (Ability == PowerId::Slam) return 500.f;
@@ -208,6 +218,7 @@ float UHeroCombat::PowerRange(EHeroAbility Ability) const
 
 bool UHeroCombat::CastPower(EHeroAbility Ability, AActor* Enemy)
 {
+    if (!IsRoach()) return CastHeroPower(Ability, Enemy);
     if (!IsUnlocked(Ability) || Health <= 0 || IsCharging() || IsDashing() || (IsStormActive() && Ability != PowerId::Ultimate)
         || GetCooldownSeconds(Ability) > 0 || !HasResources(Ability)) return false;
     const auto& Data = Power(Ability);
@@ -326,6 +337,7 @@ void UHeroCombat::ResetPowers()
 {
     if (IsStormActive() && Controller && Controller->GetCharacter())
         Controller->GetCharacter()->GetMesh()->SetVisibility(true, true);
+    ResetHeroPowers();
     RunStart = StormStart = -1.f;
     bFrenzy = bCounterattack = bMomentum = false;
     StopPowerChase();
@@ -405,18 +417,23 @@ void UHeroCombat::FinishUltimate()
 void UHeroCombat::UpdatePowers(float DeltaTime)
 {
     const float Now = GetWorld()->TimeSeconds;
-    if (IsUltimateActive() && Now >= UltimateEnd) FinishUltimate();
-    if (IsStormActive()) TickStorm();
+    if (!IsRoach()) UpdateHeroPowers(DeltaTime);
+    else
+    {
+        if (IsUltimateActive() && Now >= UltimateEnd) FinishUltimate();
+        if (IsStormActive()) TickStorm();
+    }
     while (RecoveryHeals > 0 && Now >= RecoveryHealTick)
     {
         if (!IsUltimateActive()) Health = FMath::Min(GetMaxHealth(),Health + .05f * GetMaxHealth());
         --RecoveryHeals;
         RecoveryHealTick += 1.f;
     }
+    if (!IsRoach() && PendingPower == PowerId::Empty) return;
     if (PaybackDamage > 0 && CanEditPowers() && GetShieldPoints() <= 0) PaybackDamage = 0;
     if (!bFrenzy && PendingPower == PowerId::Empty) return;
     auto* Enemy = PowerTarget.Get();
-    if (!IsValid(Enemy) || !Enemy->ActorHasTag(TEXT("Enemy")) || Enemy->IsHidden() || IsStormActive() || IsDashing()
+    if (!IsValid(Enemy) || !Enemy->ActorHasTag(TEXT("Enemy")) || Enemy->IsHidden() || IsOrbiting() || IsDashing()
         || IsCharging() || (bFrenzy && !HasResources(PowerId::Frenzy)))
     {
         StopPowerChase();

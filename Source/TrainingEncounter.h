@@ -171,6 +171,9 @@ public:
     bool IsWindingUp() const { return StrikeAt > 0.f; }
     void Taunt(float Duration);
     void Control(float Duration, bool bWeaken, bool bSlow);
+    void ApplyHeroControl(float Duration, float Weaken, float Slow, bool bKnockUp);
+    bool IsKnockedDown() const;
+    void PullToward(FVector Center);
     bool IsWeakened() const;
     bool IsReturning() const { return bReturning; }
     bool IsEngaged() const { return bEngaged && Health > 0.f; }
@@ -229,6 +232,11 @@ private:
     float WeakenEnd = 0.f;
     float StunEnd = 0.f;
     float SlowEnd = 0.f;
+    float KnockEnd = 0.f;
+    float LiftEnd = 0.f;
+    float LiftDuration = 0.f;
+    float HeroSlowEnd = 0.f;
+    FVector GroundedMeshOffset = FVector::ZeroVector;
     float TauntEnd = 0.f;
     float BossTauntReady = 0.f;
     int32 StaggerHits = 0;

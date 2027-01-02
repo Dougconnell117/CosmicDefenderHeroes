@@ -26,6 +26,10 @@
 #include "EngineUtils.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Layout/SBox.h"
+#include "Engine/Texture2D.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SBoxPanel.h"
@@ -471,20 +475,27 @@ void APortalPlayerController::ToggleRoster()
     auto Rows = SNew(SVerticalBox);
     Rows->AddSlot().AutoHeight().Padding(0,0,0,14)
         [SNew(STextBlock).Text(FText::FromString(TEXT("Roster"))).Font(FCoreStyle::GetDefaultFontStyle("Bold",20))];
-    for (bool bHyper : {false,true})
+    auto Cards = SNew(SHorizontalBox);
+    Rows->AddSlot().AutoHeight()[Cards];
+    for (const auto Hero : {EHeroId::Roach,EHeroId::Hyper,EHeroId::Rose})
     {
-        const bool bCurrent = Combat->IsHyper() == bHyper;
-        const FString Name = bHyper ? TEXT("Hyper") : TEXT("Roach");
-        Rows->AddSlot().AutoHeight().Padding(0,4)
+        const bool bCurrent = Combat->GetEquipment()->GetHero() == Hero;
+        const FString Name = Hero == EHeroId::Roach ? TEXT("Roach") : Hero == EHeroId::Hyper ? TEXT("Hyper") : TEXT("Rose");
+        const FString Path = Hero == EHeroId::Roach ? TEXT("/Game/Characters/Roach/Gear/T_Helmet.T_Helmet")
+            : FString::Printf(TEXT("/Game/Characters/%s/T_Portrait.T_Portrait"),*Name);
+        auto Portrait = MakeShared<FSlateBrush>();
+        auto Texture = MakeShared<TStrongObjectPtr<UTexture2D>>(LoadObject<UTexture2D>(nullptr,*Path));
+        Portrait->SetResourceObject(Texture->Get());
+        Portrait->DrawAs = ESlateBrushDrawType::Image;
+        Cards->AddSlot().AutoWidth().Padding(4)
         [
-            SNew(SButton).IsFocusable(false).ContentPadding(18)
-            .Text(FText::FromString(bCurrent ? Name + TEXT("   •   Active") : Name))
-            .OnClicked_Lambda([this,bHyper]
+            SNew(SButton).IsFocusable(false).ContentPadding(12)
+            .OnClicked_Lambda([this,Hero]
             {
                 ToggleRoster();
-                if (Combat->IsHyper() != bHyper && Combat->CanEditPowers())
+                if (Combat->GetEquipment()->GetHero() != Hero && Combat->CanEditPowers())
                 {
-                    Combat->SwitchHero();
+                    Combat->SwitchHero(Hero);
                     auto* GameViewport = GetWorld()->GetGameViewport();
                     GameViewport->RemoveViewportWidgetContent(HeroHUD.ToSharedRef());
                     HeroHUD = CreateHeroHUD(this);
@@ -492,6 +503,15 @@ void APortalPlayerController::ToggleRoster()
                 }
                 return FReply::Handled();
             })
+            [
+                SNew(SVerticalBox)
+                + SVerticalBox::Slot().AutoHeight()
+                [SNew(SBox).WidthOverride(152).HeightOverride(152)
+                    [SNew(SImage).Image_Lambda([Portrait,Texture]() -> const FSlateBrush*
+                        { return Texture->IsValid() ? &Portrait.Get() : nullptr; })]]
+                + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0,8)
+                [SNew(STextBlock).Text(FText::FromString(bCurrent ? Name + TEXT("   •   Active") : Name))]
+            ]
         ];
     }
     Roster = SNew(SBorder).HAlign(HAlign_Center).VAlign(VAlign_Center)
@@ -585,7 +605,7 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
     }
     const EHeroAbility Ability = Combat->AbilityForKey(Params.Key);
     if (Powers && Params.Key.IsMouseButton() && Params.Event != IE_Released) return true;
-    if (Params.Key == Combat->GetBinding(UHeroCombat::Travel) || Params.Key == Combat->GetBinding(UHeroCombat::Ultimate) || Ability >= EHeroAbility::Pursuit)
+    if (Params.Key == Combat->GetBinding(UHeroCombat::Travel) || Params.Key == Combat->GetBinding(UHeroCombat::Ultimate) || Ability >= EHeroAbility::Pursuit || (!Combat->IsRoach() && Ability >= EHeroAbility::Shield))
     {
         const auto Power = Params.Key == Combat->GetBinding(UHeroCombat::Travel) ? EHeroAbility::Run :
             Params.Key == Combat->GetBinding(UHeroCombat::Ultimate) ? EHeroAbility::Ultimate : Ability;
@@ -594,7 +614,10 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
         {
             FHitResult Hit;
             GetHitResultUnderCursor(ECC_Visibility, true, Hit);
-            if (Combat->CastPower(Power,Hit.GetActor()) && (Power == EHeroAbility::Storm || Combat->HasPowerTarget()))
+            FVector Origin, Ray;
+            if (DeprojectMousePositionToWorld(Origin,Ray) && !FMath::IsNearlyZero(Ray.Z))
+                Combat->SetPowerAim(Origin + Ray * ((GetPawn()->GetActorLocation().Z - Origin.Z) / Ray.Z));
+            if (Combat->CastPower(Power,Hit.GetActor()) && (Combat->IsOrbiting() || Combat->HasPowerTarget() || (!Combat->IsRoach() && (Power == EHeroAbility::Pursuit || Power == EHeroAbility::Heavy || Combat->IsCharging()))))
             {
                 bMovingByClick = bResumeClick = false;
                 PendingLoot.Reset();
@@ -634,7 +657,7 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
         }
         return true;
     }
-    if ((Combat->IsCharging() || Combat->IsStormActive()) && Params.Event != IE_Released) return true;
+    if ((Combat->IsCharging() || Combat->IsOrbiting()) && Params.Event != IE_Released) return true;
     if (Ability == EHeroAbility::Shield)
     {
         if (Params.Event == IE_Pressed || Params.Event == IE_DoubleClick) Combat->ActivateShield();
@@ -649,6 +672,7 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
             if (bShiftHeld)
             {
                 StopMovement();
+                Combat->SetMobileAim(false);
                 bMovingByClick = false;
                 if (!bLeftHeld && !bPowerHeld) Combat->CancelAttack();
             }
@@ -669,7 +693,7 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
         bPowerHeld = Params.Event != IE_Released;
         if (Combat->IsHyper() && bPowerHeld && !Combat->IsDashing())
         {
-            StopMovement();
+            if (!Combat->CanShootMoving() || bShiftHeld) StopMovement();
             PendingLoot.Reset();
             bMovingByClick = bResumeClick = false;
             Combat->CancelAttack();
@@ -679,6 +703,7 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
                 Aim.ImpactPoint = Origin + Ray * ((GetPawn()->GetActorLocation().Z - Origin.Z) / Ray.Z);
             else Aim.ImpactPoint = GetPawn()->GetActorLocation() + GetPawn()->GetActorForwardVector()*1000.f;
             Combat->AimStationary(Aim, Ability);
+            Combat->SetMobileAim(Combat->CanShootMoving() && !bShiftHeld);
             return true;
         }
     }
@@ -769,6 +794,7 @@ bool APortalPlayerController::InputKey(const FInputKeyEventArgs& Params)
                 Ability != EHeroAbility::Empty)
             {
                 Combat->SelectTarget(Hit.GetActor(), Ability);
+                Combat->SetMobileAim(Combat->CanShootMoving() && !bShiftHeld);
             }
             else if (Ability == EHeroAbility::PowerPunch)
             {
@@ -799,7 +825,7 @@ void APortalPlayerController::PlayerTick(float DeltaTime)
 {
     Super::PlayerTick(DeltaTime);
     if (RespawnPrompt && GetWorld()->TimeSeconds >= RespawnAt) ConfirmRespawn();
-    if (CameraArm.IsValid() && !Combat->IsStormActive())
+    if (CameraArm.IsValid() && !Combat->IsOrbiting())
         CameraArm->TargetArmLength = FMath::FInterpTo(CameraArm->TargetArmLength, DesiredZoom, DeltaTime, 10.f);
     if (!GetCharacter() || !IsLocalController() || Combat->GetHealth() <= 0.f)
     {
@@ -818,6 +844,7 @@ void APortalPlayerController::PlayerTick(float DeltaTime)
             {
                 Hit.ImpactPoint = Origin + Ray * ((GetPawn()->GetActorLocation().Z - Origin.Z) / Ray.Z);
                 Combat->AimStationary(Hit, Held);
+                Combat->SetMobileAim(Combat->CanShootMoving() && !bShiftHeld);
             }
         }
         else if ((bLeftHeld || bPowerHeld) && GetHitResultUnderCursor(ECC_Visibility, true, Hit) && bShiftHeld)
@@ -836,6 +863,12 @@ void APortalPlayerController::PlayerTick(float DeltaTime)
                 MoveToCursor();
             }
         }
+    }
+    if (!Combat->IsRoach() && !Combat->IsStationary())
+    {
+        FVector Origin, Ray;
+        if (DeprojectMousePositionToWorld(Origin,Ray) && !FMath::IsNearlyZero(Ray.Z))
+            Combat->SetPowerAim(Origin + Ray * ((GetPawn()->GetActorLocation().Z - Origin.Z) / Ray.Z));
     }
     if (Combat->IsStationary())
     {
@@ -860,7 +893,7 @@ void APortalPlayerController::PlayerTick(float DeltaTime)
     {
         // TargetOffset is world-space. Cancel the orbit displacement after combat moves Roach.
         CameraArm->TargetOffset = NormalCameraTargetOffset;
-        if (Combat->IsStormActive())
+        if (Combat->IsOrbiting())
             CameraArm->TargetOffset += Combat->GetStormCenter() - GetCharacter()->GetActorLocation();
     }
     if (bFollowingEnemy && !Combat->GetTarget() && !Combat->IsDashing())

@@ -555,6 +555,37 @@ void ATrainingKnight::Control(float Duration, bool bWeaken, bool bSlow)
     Play(Impact, false);
 }
 
+void ATrainingKnight::ApplyHeroControl(float Duration, float Weaken, float Slow, bool bKnockUp)
+{
+    const float Now = GetWorld()->TimeSeconds;
+    if (Weaken > 0) WeakenEnd = FMath::Max(WeakenEnd, Now + Weaken);
+    if (Slow > 0) HeroSlowEnd = Now + Slow;
+    if (Duration <= 0 || Tier.Name == TEXT("Villain")) return;
+    Control(Duration, false, false);
+    if (bKnockUp)
+    {
+        if (Now >= LiftEnd) GroundedMeshOffset = GetMesh()->GetRelativeLocation();
+        LiftDuration = Duration;
+        LiftEnd = Now + Duration;
+    }
+    if (bKnockUp || Duration == 1.f) KnockEnd = Now + Duration;
+}
+
+bool ATrainingKnight::IsKnockedDown() const
+{
+    return GetWorld()->TimeSeconds < KnockEnd;
+}
+
+void ATrainingKnight::PullToward(FVector Center)
+{
+    if (Tier.Name == TEXT("Villain") || Health <= 0) return;
+    const FVector Offset = Center - GetActorLocation();
+    if (Offset.Size2D() <= 90.f) return;
+    FHitResult Hit;
+    GetCharacterMovement()->SafeMoveUpdatedComponent(Offset.GetSafeNormal2D() * (Offset.Size2D()-90.f),
+        GetActorQuat(), true, Hit);
+}
+
 void ATrainingKnight::ReturnHome()
 {
     bEngaged = false;
@@ -602,8 +633,26 @@ void ATrainingKnight::Tick(float DeltaSeconds)
         }
         return;
     }
+    if (LiftEnd > 0.f)
+    {
+        const float Phase = FMath::Clamp((LiftEnd-Now)/LiftDuration,0.f,1.f);
+        GetMesh()->SetRelativeLocation(GroundedMeshOffset + FVector(0,0,80.f*FMath::Sin(PI*Phase)));
+        if (Now >= LiftEnd) LiftEnd = 0.f;
+    }
     if (Now < StunEnd) return;
-    GetCharacterMovement()->MaxWalkSpeed = Now < SlowEnd ? 203.f : 290.f;
+    GetCharacterMovement()->MaxWalkSpeed = Now < HeroSlowEnd ? 174.f : Now < SlowEnd ? 203.f : 290.f;
+    if (Player->GetCombat()->HasDecoy() && Distance < AggroRange)
+    {
+        StrikeAt = 0.f;
+        const FVector Decoy = Player->GetCombat()->GetDecoyLocation();
+        if (FVector::Dist2D(Decoy,GetActorLocation()) <= MeleeRange) Controller->StopMovement();
+        else if (auto* AI = Cast<AAIController>(Controller); AI && Now >= NextMove)
+        {
+            AI->MoveToLocation(Decoy);
+            NextMove = Now + .25f;
+        }
+        return;
+    }
     if (bEngaged && Now >= TauntEnd && (FVector::Dist2D(Home, Hero->GetActorLocation()) > LeashRange ||
         FVector::Dist2D(Home, GetActorLocation()) > LeashRange))
     {

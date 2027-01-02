@@ -78,7 +78,7 @@ public:
             Brush.SetResourceObject(Equipment->GetIcon(static_cast<EGearSlot>(Index)));
             Brush.ImageSize = FVector2D(60, 60);
             Brush.DrawAs = ESlateBrushDrawType::Image;
-            if (EmptyMaterial)
+            if (EmptyMaterial && Brush.GetResourceObject())
             {
                 auto* Instance = UMaterialInstanceDynamic::Create(EmptyMaterial,Controller.Get());
                 Instance->SetTextureParameterValue(TEXT("Item"),Equipment->GetIcon(EGearSlot(Index)));
@@ -168,16 +168,17 @@ public:
                 ]
             ]
         ];
-        if (Equipment->IsHyper())
+        if (Equipment->IsHyper() || Equipment->IsRose())
         {
-            Portrait.SetResourceObject(LoadObject<UTexture2D>(nullptr,TEXT("/Game/Characters/Hyper/T_Portrait.T_Portrait")));
+            PortraitArt.Reset(LoadObject<UTexture2D>(nullptr,Equipment->IsRose() ? TEXT("/Game/Characters/Rose/T_Portrait.T_Portrait") : TEXT("/Game/Characters/Hyper/T_Portrait.T_Portrait")));
+            Portrait.SetResourceObject(PortraitArt.Get());
             Portrait.DrawAs = ESlateBrushDrawType::Image;
             Canvas->AddSlot().Alignment(FVector2D::ZeroVector).Offset(FMargin(535,148,168,274))
                 [SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(.02f,.03f,.04f))
                     .VAlign(VAlign_Center)[SNew(SBox).HeightOverride(168)[SNew(SImage).Image(&Portrait)]]];
             Canvas->AddSlot().Alignment(FVector2D::ZeroVector).Offset(FMargin(22,20,155,46))
                 [SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(.02f,.03f,.04f))
-                    .VAlign(VAlign_Center)[Text(TEXT("HYPER"),Gold,20)]];
+                    .VAlign(VAlign_Center)[Text(Equipment->IsRose() ? TEXT("ROSE") : TEXT("HYPER"),Gold,20)]];
         }
         Refresh();
     }
@@ -189,6 +190,7 @@ private:
     TWeakObjectPtr<UHeroEquipment> Equipment;
     TStrongObjectPtr<UTexture2D> SheetArt;
     FSlateBrush Background;
+    TStrongObjectPtr<UTexture2D> PortraitArt;
     FSlateBrush Portrait;
     TArray<TStrongObjectPtr<UMaterialInstanceDynamic>> EmptyMaterials;
     FSlateBrush EmptyIcons[int32(EGearSlot::Count)];
@@ -299,7 +301,7 @@ private:
                 Row(UHeroEquipment::AttributeName(Attribute), FString::FromInt(Equipment->GetAttribute(Attribute)), Colors[Index], 16);
             }
             Row(TEXT("Level"), FString::FromInt(LastLevel), Colors[4], 15);
-            Row(TEXT("Damage reduction"), FString::Printf(TEXT("%.1f%%"), 100.f * Equipment->RatingFraction(EHeroStat::DefenseRating, Controller->GetCombat()->GetDefenseBonus())), Colors[3], 15);
+            Row(TEXT("Damage reduction"), FString::Printf(TEXT("%.1f%%"), 100.f * Controller->GetCombat()->GetDamageReduction()), Colors[3], 15);
             Row(TEXT("Attack damage"), Controller->GetCombat()->GetBasicDamageRange(), Gold, 15);
         }
         const EHeroStat Order[] = {
@@ -315,7 +317,7 @@ private:
             if (Stat == EHeroStat::AttackSpeed) Value = UHeroEquipment::FormatStat(Stat,Controller->GetCombat()->GetAttackSpeed());
             if (Stat == EHeroStat::MovementSpeed) Value = UHeroEquipment::FormatStat(Stat,Controller->GetCombat()->GetMovementSpeed());
             if (Stat == EHeroStat::DefenseRating) Value = UHeroEquipment::FormatStat(Stat,Equipment->GetTotal()[Stat] + Controller->GetCombat()->GetDefenseBonus());
-            const float UltimateBonus = bLastUltimate ? .15f : 0.f;
+            const float UltimateBonus = bLastUltimate && Controller->GetCombat()->IsRoach() ? .15f : 0.f;
             const float CriticalChance = FMath::Min(1.f, Equipment->GetCriticalChance() + UltimateBonus
                 + Controller->GetCombat()->GetRelentlessCritBonus() / 100.f);
             if (Stat == EHeroStat::CritRating)
